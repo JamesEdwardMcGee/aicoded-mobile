@@ -32,7 +32,7 @@ needs a new build.
 
 ## Build locally
 
-Needs Node 22 and Java 21 (Android).
+Needs Node 24+, Java 21 and the Android SDK.
 
 ```bash
 npm install
