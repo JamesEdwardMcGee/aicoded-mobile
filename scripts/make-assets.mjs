@@ -1,31 +1,34 @@
-// Creates the PNG source images that @capacitor/assets turns into app icons and
-// splash screens. The app icon comes from store/app-icon-1024.png: one opaque
-// 1024x1024 PNG (white square, dark orb, two light eyes, no rounded corners and
-// no transparency), the same AiCoded icon used on the website.
+// Creates the app icon PNG and the other image sources that
+// @capacitor/assets turns into app icons and splash screens.
+// The icon is the AiCoded orb: white square, dark orb, two light eyes,
+// no rounded corners and no transparency (same icon as the website).
 import fs from 'node:fs'
 import sharp from 'sharp'
 
 const outDir = 'assets'
 fs.mkdirSync(outDir, { recursive: true })
+fs.mkdirSync('store', { recursive: true })
 
-const iconSource = 'store/app-icon-1024.png'
-if (!fs.existsSync(iconSource)) {
-  console.error(`Missing ${iconSource}. Put the 1024x1024 AiCoded app icon there first.`)
-  process.exit(1)
-}
-const meta = await sharp(iconSource).metadata()
-if (meta.width !== 1024 || meta.height !== 1024) {
-  console.error(`${iconSource} must be 1024x1024 (found ${meta.width}x${meta.height}).`)
-  process.exit(1)
-}
+const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#ffffff"/>
+  <circle cx="512" cy="512" r="480" fill="#18181b"/>
+  <rect x="340.16" y="388.16" width="51.84" height="174.72" rx="25.92" fill="#f4f4f5"/>
+  <rect x="632" y="388.16" width="51.84" height="174.72" rx="25.92" fill="#f4f4f5"/>
+</svg>`
 
-// Always flatten onto white and drop the alpha channel, so Apple never gets
-// transparency in the AppIcon set.
-await sharp(iconSource)
+// The master 1024x1024 PNG: RGB with no alpha channel.
+const master = sharp(Buffer.from(iconSvg))
   .flatten({ background: '#ffffff' })
   .removeAlpha()
   .png({ compressionLevel: 9 })
-  .toFile(`${outDir}/icon-only.png`)
+await master.toFile('store/app-icon-1024.png')
+await sharp('store/app-icon-1024.png').toFile(`${outDir}/icon-only.png`)
+
+const meta = await sharp(`${outDir}/icon-only.png`).metadata()
+if (meta.width !== 1024 || meta.height !== 1024 || meta.hasAlpha) {
+  console.error(`Icon must be 1024x1024 with no alpha (got ${meta.width}x${meta.height}, alpha=${meta.hasAlpha}).`)
+  process.exit(1)
+}
 
 // Android adaptive icon foreground (the launcher masks and scales this) and
 // splash screens keep the same orb face and colours.
@@ -48,4 +51,4 @@ await png(backgroundSvg, 'icon-background.png')
 await png(splashSvg('#ffffff', '#18181b', '#f4f4f5'), 'splash.png')
 await png(splashSvg('#0b0b0f', '#f4f4f5', '#09090b'), 'splash-dark.png')
 
-console.log('Created icon and splash source images in assets/ (icon-only.png from store/app-icon-1024.png)')
+console.log('Created store/app-icon-1024.png (1024x1024 RGB, no alpha) and assets/ icon + splash sources')
