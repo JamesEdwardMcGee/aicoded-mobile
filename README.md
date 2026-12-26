@@ -2,14 +2,15 @@
 
 Capacitor shell for the AiCoded iOS and Android apps. It loads the live website **https://aicoded.co.uk** so app updates ship with the website. Accounts, chats, library, applets and sync are the same as the website.
 
-## IDs
+## IDs and signing
 
-| Platform | Bundle / application ID | Where it is set |
+| Item | Value | Where it is set |
 | --- | --- | --- |
-| iOS (existing App Store Connect record 6811132796, SKU `vela-ios`) | `com.jamesmcgee.vela` | `IOS_BUNDLE_ID` env in `.github/workflows/ios-testflight.yml` and `ios.yml`, applied by `scripts/patch-ios.mjs` |
-| Android | `uk.co.aicoded.app` | `appId` in `capacitor.config.json` (do not change) |
+| iOS bundle ID (existing App Store Connect record 6811132796, SKU `vela-ios`) | `com.jamesmcgee.vela` | `appId` in `capacitor.config.json`, `IOS_BUNDLE_ID` in both workflows, and `scripts/patch-ios.mjs` (Xcode project + `Info.plist`) |
+| Android application ID | `com.jamesmcgee.vela` | Same `appId` in `capacitor.config.json` (Capacitor uses one app ID) |
+| Apple Team ID | `UW9RHA37FH` | `IOS_TEAM_ID` in both workflows and `DEVELOPMENT_TEAM` in the Xcode project |
 
-Apple Team ID: `UW9RHA37FH`.
+Signing is automatic (`CODE_SIGN_STYLE = Automatic`). The TestFlight workflow uses the App Store Connect API key with `-allowProvisioningUpdates`; no manual profile is needed. The current app needs no extra capability or entitlement.
 
 ## URLs and links
 
@@ -23,26 +24,31 @@ Apple Team ID: `UW9RHA37FH`.
 
 The app icon is the new AiCoded orb: white square (`#ffffff`), dark circle (`#18181b`, centre 512,512, radius 480), two light eyes (`#f4f4f5`), 1024×1024, square, no rounded corners and no transparency. The same icon is used on the website.
 
-- `resources/icon.png` is the master icon stored in the repo (1024×1024 PNG, white background, no alpha, no rounded corners); `store/app-icon-1024.svg` is the vector drawing of the same orb.
-- `node scripts/make-assets.mjs` checks `resources/icon.png` and copies it to `store/app-icon-1024.png` and `assets/icon-only.png`, plus splash and Android foreground images.
-- `npx @capacitor/assets generate --ios` produces `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` (1024×1024, no alpha). The workflows check this.
+- `resources/icon.png` is the committed master: 1024×1024 PNG, square, RGB, no alpha channel. `store/app-icon-1024.svg` is the vector reference.
+- `node scripts/make-assets.mjs` checks the PNG (format, size, no alpha) and copies it to `assets/icon-only.png`, plus splash and Android foreground images.
+- `npx @capacitor/assets generate --ios` produces `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` (1024×1024, no alpha). The workflows check the `AppIcon.appiconset` files and the compiled `AppIcon` in the built `Assets.car`.
 
-## Permissions
+## Permissions and export compliance
 
-Only microphone and speech recognition are declared (`NSMicrophoneUsageDescription`, `NSSpeechRecognitionUsageDescription`) for dictation. Bluetooth, Health, camera, location, contacts, photos, motion, local network, Face ID and tracking permissions are removed. `ITSAppUsesNonExemptEncryption = false` (HTTPS/TLS only).
+Only microphone and speech recognition are declared for dictation:
+
+- `NSMicrophoneUsageDescription`: "AiCoded uses the microphone when you tap the mic to dictate a prompt."
+- `NSSpeechRecognitionUsageDescription`: "AiCoded turns speech into text when you use dictation."
+
+Bluetooth, Health, camera, location, contacts, photos, motion, local network, Face ID and tracking permission keys are removed. `Info.plist` sets `ITSAppUsesNonExemptEncryption = false` (HTTPS/TLS only).
 
 ## Scripts
 
 - `npm run add:ios` / `npm run add:android` — generate the native project (folders are ignored by git).
 - `npm run assets:source` — run `scripts/make-assets.mjs`.
 - `npm run assets` — make assets and run `@capacitor/assets generate`.
-- `npm run patch:ios` — patch `Info.plist` and set the iOS bundle ID (`IOS_BUNDLE_ID`, default `com.jamesmcgee.vela`).
+- `npm run patch:ios` — patch `Info.plist` and the Xcode project (`IOS_BUNDLE_ID`, `APPLE_TEAM_ID`; defaults `com.jamesmcgee.vela` and `UW9RHA37FH`).
 - `npm run patch:android` — Android permissions and deep links.
 - `npm run sync` — `npx cap sync`.
 
 ## TestFlight
 
-Follow `docs/TESTFLIGHT.md`. In short: add the four Apple secrets (`APPLE_TEAM_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_KEY`), then run **Actions → Build and upload to TestFlight → Run workflow** on `main` with marketing version **`1.5.0`**. The build number is `200` on the first run, then +1 each run (plain integer above 12). Attach the new build to the existing `1.2.0` version page; do not create a new app record.
+Follow `docs/TESTFLIGHT.md`. In short: the four Apple secrets (`APPLE_TEAM_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_KEY`) are already set. Run **Actions → Build and upload to TestFlight → Run workflow** on `main` with marketing version **`1.5.0`**. The first run gets build **`2001`** (`200` + the workflow run number; read the preflight log for the exact number). A re-run of the same workflow run gets a higher unique number. The `1.5.0` version page is already filled in App Store Connect; attach the build to it when you submit. Do not create a new app record.
 
 No secrets, keys, cookies or passwords are stored in this repository. TestFlight secrets live in GitHub Actions secrets. The demo account password is kept outside the repo.
 

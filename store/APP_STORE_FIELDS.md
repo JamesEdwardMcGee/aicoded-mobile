@@ -1,8 +1,8 @@
 # App Store Connect field sheet (AiCoded 1.5.0)
 
-Run the workflow with marketing version **1.5.0**; the build number is **200** on the first run, then +1 each run (201, 202, ...). Attach that build to the existing 1.2.0 version page. Replace `200N` below with the real build number.
+The App Store Connect side is already filled: version page **1.5.0**, TestFlight test information, App Privacy and age rating. Run the workflow with marketing version **1.5.0**; the first run gets build **2001** (the workflow run log shows the exact number; a re-run of the same run gets a higher unique number). Attach that build to the existing **1.5.0** version page. Replace `200N` below with the real build number.
 
-## A. Version page (1.2.0)
+## A. Version page (1.5.0, already filled)
 
 - **Promotional Text (170 max):** Describe what you want. AiCoded writes the code, builds web apps and applets, and keeps your chats in sync across your phone and computer.
 - **Description:** Use the Description in `store/listing.md` (it matches the current app: chat, Agent mode web search, previews, library, applets, cloud agents, key vault, dictation, sync).
@@ -10,7 +10,7 @@ Run the workflow with marketing version **1.5.0**; the build number is **200** o
 - **Support URL:** https://aicoded.co.uk/trust?tab=faq
 - **Marketing URL:** https://aicoded.co.uk
 - **Copyright:** 2026 JEMA Software Ltd (use 2026 James McGee only if you own the copyright personally; listing.md said 2026 AiCoded, which is not a legal owner).
-- **What to Test:** AiCoded 1.5.0 (build 200N — first run 200, then +1 each run; match the build shown in TestFlight). Test: 1) sign in with the demo account and send "Build a simple to-do list app with HTML and CSS", open the preview and Library; 2) open Applets and try a published applet; 3) sidebar → Cloud agents → start a short task and approve any action; 4) tap the mic and try dictation; 5) Settings → Account → Delete account (use a new test account). Send feedback to jamesmcgee668@gmail.com with device model and iOS version.
+- **What to Test:** AiCoded 1.5.0 (build 200N — match the build shown in TestFlight). Test: 1) sign in with the demo account and send "Build a simple to-do list app with HTML and CSS", open the preview and Library; 2) open Applets and try a published applet; 3) sidebar → Cloud agents → start a short task and approve any action; 4) tap the mic and try dictation; 5) Settings → Account → Delete account (use a new test account). Send feedback to jamesmcgee668@gmail.com with device model and iOS version.
 
 ## B. App Review Information
 
@@ -73,11 +73,11 @@ Remove Vela's old entries (coarse location, performance data, other diagnostic d
 ## J. Screenshots (6.9-inch iPhone)
 
 Need 1320×2868 PNGs (or 1290×2796 / 1320×2868 accepted). Easiest on a Mac:
-1. Run the app in Xcode on an iPhone 17 Pro Max (or iPhone 16 Pro Max) simulator, or open https://aicoded.co.uk/app in Safari with Responsive Design Mode set to 440×956 at 3x.
+1. Run the app in Xcode on an iPhone 17 Pro Max (or iPhone 16 Pro Max) simulator, or open https://aicoded.co.uk in Safari with Responsive Design Mode set to 440×956 at 3x.
 2. Sign in, open a chat with a built applet/preview, Library, and Cloud agents. Take 3–5 screenshots: Xcode simulator Command+S; Safari: right-click → Inspect → Elements → right-click page → Capture Screenshot, or macOS Screenshot app (Shift+Command+4) on the simulator window, then resize to 1320×2868.
 3. In Preview, set Tools → Adjust Size to 1320×2868 (turn off scale proportionally only if needed; keep pixels). Remove the simulator bezel; do not add text or misleading UI.
-4. Upload in App Store Connect → 1.2.0 version page → App Previews and Screenshots → 6.9-inch display. Up to 10; 3–5 is enough.
+4. Upload in App Store Connect → 1.5.0 version page → App Previews and Screenshots → 6.9-inch display. Up to 10; 3–5 is enough.
 
 ## K. App Icon
 
-The new AiCoded icon is in the build produced by the TestFlight workflow after these commits: `resources/icon.png` (1024×1024, no alpha) is copied to `store/app-icon-1024.png` and to `AppIcon-512@2x.png` (checked 1024×1024, no alpha, no rounded corners). It appears in App Store Connect after the first build (200) finishes processing. The same icon is on the website: `/icon-180.png`, `/icon-192.png`, `/icon-512.png`, `/app-icon-1024.png` and `/app-icon.svg`.
+The new AiCoded icon is in every build from the TestFlight workflow after these commits. `resources/icon.png` is the committed 1024×1024 square PNG with no alpha channel and no rounded corners. The workflow checks that `@capacitor/assets generate --ios` writes `AppIcon.appiconset/AppIcon-512@2x.png` (1024×1024, no alpha) and that the archived app has an `AppIcon` entry in its compiled `Assets.car`. It appears in App Store Connect after build 200N finishes processing. The same icon is on the website: `/icon-180.png`, `/icon-192.png`, `/icon-512.png`, `/app-icon-1024.png` and `/app-icon.svg`.
