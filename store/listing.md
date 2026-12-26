@@ -20,20 +20,18 @@ Chat with an AI coding agent that plans, writes and fixes code for you. Ask for 
 
 Features:
 - AI chat that builds and edits full web apps and applets
-- Agent mode that can search the web and read pages before it answers
 - A library that keeps your projects in one place
 - Live previews you can open and test
-- Cloud agents that work in a Linux sandbox with a cloud browser, project files and static site publishing
 - Key vault for API keys, encrypted on your device
-- Dictation and spoken replies
 - Sync with your AiCoded account across phone, tablet and computer
 - Works with the same account and chats as aicoded.co.uk
+- Installable as an app for quick access
 
 Sign in with your AiCoded account, or create one in seconds. Your chats, settings and saved projects stay in step with the website.
 
 ## Keywords (100 characters max)
 
-coding,code,assistant,developer,website,python,javascript,html,css,agent,programming,learn
+ai,coding,app builder,code assistant,agent,web app,developer,website,chat,python
 
 ## URLs
 
@@ -48,7 +46,7 @@ coding,code,assistant,developer,website,python,javascript,html,css,agent,program
 
 ## Rating
 
-Recommended: 13+ (AI answers can contain infrequent/mild mature content; no in-app browser; external links open in Safari; no ads).
+Suggested: 16+ (AI-generated answers; user accounts; external links open in an in-app Safari view).
 
 ## Copyright
 
@@ -56,4 +54,4 @@ Recommended: 13+ (AI answers can contain infrequent/mild mature content; no in-a
 
 ## Version 1.5.0 — What's New
 
-AiCoded comes to iPhone and iPad with a new app icon. Chat with the AI coding agent, use Agent mode with web search, preview web apps and applets, save projects to your library, try dictation, and sync everything with aicoded.co.uk.
+First App Store release of AiCoded for iPhone and iPad. Chat with a free AI coding agent, build and preview applets, save projects to your library, and sync everything with aicoded.co.uk.
