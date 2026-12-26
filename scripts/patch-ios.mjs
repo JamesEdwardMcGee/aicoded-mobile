@@ -15,7 +15,6 @@ let plist = fs.readFileSync(plistPath, 'utf8')
 const entries = [
   ['NSMicrophoneUsageDescription', '<string>AiCoded uses the microphone when you tap the mic to dictate a prompt.</string>'],
   ['NSSpeechRecognitionUsageDescription', '<string>AiCoded turns speech into text when you use dictation.</string>'],
-  ['NSPhotoLibraryUsageDescription', '<string>AiCoded lets you attach photos from your library to a chat.</string>'],
   ['ITSAppUsesNonExemptEncryption', '<false/>'],
 ]
 
@@ -64,4 +63,4 @@ for (const needle of [
     process.exit(1)
   }
 }
-console.log('Info.plist patched: microphone, speech, photos, encryption answer, aicoded:// scheme')
+console.log('Info.plist patched: microphone, speech, encryption answer, aicoded:// scheme')
