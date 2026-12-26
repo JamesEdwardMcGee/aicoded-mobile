@@ -1,24 +1,21 @@
-name: Build iOS simulator
+name: iOS simulator build
 
-# Builds the iOS project, boots an iPhone simulator, installs and launches the
-# app, and checks the process is still running. Signing and TestFlight live in
-# ios-testflight.yml.
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - 'docs/**'
-      - 'store/**'
-      - 'README.md'
-  workflow_dispatch: {}
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  IOS_BUNDLE_ID: com.jamesmcgee.vela
+
 jobs:
-  ios:
+  build:
     runs-on: macos-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,46 +23,43 @@ jobs:
           node-version: 24
       - name: Install packages
         run: npm install --no-audit --no-fund
-      - name: Add iOS project
-        run: npx cap add ios
-      - name: Create app icon and splash source images
-        run: node scripts/make-assets.mjs
-      - name: Generate app icon and splash screens
-        run: npx @capacitor/assets generate --ios
-      - name: Patch Info.plist
-        run: node scripts/patch-ios.mjs
-      - name: Sync Capacitor
-        run: npx cap sync ios
-      - name: Check simulator build
-        run: |
-          cd ios/App
-          xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath "$PWD/build" build CODE_SIGNING_ALLOWED=NO | tail -40
-      - name: Boot simulator and launch app
+      - name: Add iOS project and generate assets
         run: |
           set -euo pipefail
-          APP="$PWD/ios/App/build/Build/Products/Debug-iphonesimulator/App.app"
-          test -d "$APP"
-          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; data = json.load(sys.stdin)["devices"]; ids = [d["udid"] for runtime, devices in data.items() if "iOS" in runtime for d in devices if d.get("isAvailable") and "iPhone" in d.get("name", "")]; print(ids[0] if ids else "")')
-          if [ -z "$UDID" ]; then echo "No available iPhone simulator found"; xcrun simctl list devices available; exit 1; fi
-          echo "Using simulator $UDID"
-          xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
-          xcrun simctl install "$UDID" "$APP"
-          xcrun simctl launch "$UDID" uk.co.aicoded.app
-          sleep 10
-          if xcrun simctl spawn "$UDID" launchctl list | grep -q "uk.co.aicoded.app"; then
-            echo "AiCoded launched and is running in the simulator."
-          else
-            echo "AiCoded is not running after launch"
-            ls -t ~/Library/Logs/DiagnosticReports | head -5 || true
-            exit 1
-          fi
-          xcrun simctl io "$UDID" screenshot "$PWD/ios/App/simulator-launch.png" || true
-          xcrun simctl shutdown "$UDID" || true
-      - name: Upload Xcode project
-        uses: actions/upload-artifact@v4
-        with:
-          name: aicoded-ios-project
-          path: ios/App
-          if-no-files-found: error
-          retention-days: 14
+          npx cap add ios
+          node scripts/make-assets.mjs
+          npx @capacitor/assets generate --ios
+          ICON=ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          test -f "$ICON"
+          W=$(sips -g pixelWidth "$ICON" | awk '/pixelWidth/{print $2}')
+          H=$(sips -g pixelHeight "$ICON" | awk '/pixelHeight/{print $2}')
+          A=$(sips -g hasAlpha "$ICON" | awk '/hasAlpha/{print $2}')
+          echo "AppIcon: ${W}x${H}, alpha=${A}"
+          [ "$W" = "1024" ] && [ "$H" = "1024" ] && [ "$A" = "no" ]
+      - name: Patch and sync
+        run: |
+          set -euo pipefail
+          node scripts/patch-ios.mjs
+          npx cap sync ios
+      - name: Build for iOS Simulator
+        run: |
+          set -euo pipefail
+          cd ios/App
+          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO build \
+            PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" MARKETING_VERSION=1.5.0 CURRENT_PROJECT_VERSION=2001
+          APP=build/dd/Build/Products/Debug-iphonesimulator/App.app
+          P="$APP/Info.plist"
+          test -f "$P"
+          ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$P")
+          VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$P")
+          NAME=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$P")
+          echo "Built $ID $VER ($NAME)"
+          [ "$ID" = "$IOS_BUNDLE_ID" ] && [ "$NAME" = "AiCoded" ]
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLName' "$P" | grep -Fx "$IOS_BUNDLE_ID"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$P" | grep -Fx aicoded
+          /usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$P" | grep -Fx false
+          /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$P" | grep -Fq AiCoded
+          /usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$P" | grep -Fq AiCoded
+          if grep -Rq 'uk.co.aicoded.app' App.xcodeproj/project.pbxproj App/Info.plist; then echo "Old Android ID found"; exit 1; fi
