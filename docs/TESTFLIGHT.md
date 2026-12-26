@@ -47,7 +47,7 @@ Paste that into `APP_STORE_CONNECT_API_KEY`. The workflow also accepts the plain
 
 1. Open the repo's **Actions** tab → **Build and upload to TestFlight** → **Run workflow**.
 2. Leave the version as `1.0.0` for the first build and run it.
-3. The workflow checks the secrets, generates the Xcode project, adds the icon and splash screens, patches `Info.plist`, archives the app with automatic signing and uploads it to App Store Connect. The build number is set from the workflow run number, so every upload is unique.
+3. The workflow checks the secrets, generates the Xcode project, adds the icon and splash screens, patches `Info.plist`, archives the app with automatic signing and uploads it to App Store Connect. The build number is set to `<run number>.<attempt>` (for example `7.2`), so every upload is unique.
 4. Watch the run. The upload step can take 10–20 minutes. When it finishes, App Store Connect emails you that processing is complete (usually 5–15 minutes later).
 5. In App Store Connect → **TestFlight**, open the build, answer any export-compliance question (the app already declares `ITSAppUsesNonExemptEncryption = false`), and add yourself under **Internal Testing**. Install **TestFlight** from the App Store on your iPhone, accept the invite, and install AiCoded.
 

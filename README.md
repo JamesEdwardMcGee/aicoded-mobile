@@ -22,6 +22,7 @@ There is one login for the website, the PWA, the desktop app and the mobile app.
 - Sign in with the same email and password in the app and on the website.
 - Accounts and sync data are handled by the AiCoded account service (Cloudflare Worker + D1) and mirrored to the AiCoded Supabase project: Supabase Auth users, `aicoded_profiles`, `aicoded_sync_items` and `aicoded_vault_items`.
 - Sync covers chats, settings, applets, library items and the key vault. The client pulls every few seconds and on focus or reconnect, so a change on the phone appears on the website within about 8 seconds (and the other way round).
+- Supabase is a mirror for dashboards and oversight, not a second sign-in route. The Worker + D1 service remains the source of truth: changing a password directly in the Supabase dashboard does not change the website login.
 - Deleting an account removes the user, sync rows, vault rows and Supabase mirror rows together.
 
 The Supabase keys stay on the server (Vercel environment variables). None are stored in this repo or in the app binary.
@@ -33,7 +34,7 @@ The Supabase keys stay on the server (Vercel environment variables). None are st
 - Links to other websites open in the system browser (`@capacitor/browser`), so the app stays on AiCoded.
 - Deep links: `aicoded://` works now. `https://aicoded.co.uk` app links are declared for Android and a URL scheme is declared for iOS; see [docs/TESTFLIGHT.md](docs/TESTFLIGHT.md) for the domain-association files needed to make https links open in the app.
 - Offline fallback page with a retry button when the device has no connection.
-- Microphone, speech recognition and photo-library permission texts are ready for App Review.
+- Microphone and speech-recognition permission texts are ready for App Review.
 
 ## Project layout
 
@@ -56,7 +57,7 @@ The `ios/`, `android/`, `assets/` (generated PNG sources) and `node_modules/` fo
 | Workflow | Runner | Result |
 | --- | --- | --- |
 | Build Android APK | ubuntu-latest | Debug APK artifact `aicoded-android-debug` |
-| Build iOS simulator | macos-latest | Simulator compile check and Xcode project artifact |
+| Build iOS simulator | macos-latest | Simulator build, boot and launch check, plus Xcode project artifact |
 | Build and upload to TestFlight | macos-latest | Signed archive uploaded to TestFlight (needs Apple secrets) |
 
 Run them from the **Actions** tab. The first two run on every push to `main`.
