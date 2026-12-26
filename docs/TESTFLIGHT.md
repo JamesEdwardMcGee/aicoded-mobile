@@ -11,7 +11,7 @@ The App Store Connect record already exists. Its fixed details come from an olde
 | Existing TestFlight versions | 1.0.0 to 1.4.0; highest known build 12 (1.4.0, expired) |
 | Current version page | 1.2.0 with build 9 (Prepare for Submission) |
 
-The JEMA Software Ltd company entity was pending as a new legal entity and showed an Agreement Update dialog, so a new app record could not be created. This repo now builds for the existing record with **`com.jamesmcgee.vela`**.
+The JEMA Software Ltd entity was pending and showed an Agreement Update dialog, so a new app record could not be created. This repo builds for the existing record with **`com.jamesmcgee.vela`**.
 
 Do not create a new app record. Do not change `appId` in `capacitor.config.json`: Android still uses `uk.co.aicoded.app`. iOS reads `IOS_BUNDLE_ID=com.jamesmcgee.vela`; `scripts/patch-ios.mjs` rewrites the generated Xcode project and `Info.plist` to that ID.
 
@@ -42,11 +42,11 @@ Pending agreements, tax and banking details in App Store Connect can still block
 What the workflow does:
 
 - Generates the Xcode project, turns the new AiCoded orb icon into the iOS `AppIcon` set (checked as 1024×1024 with no transparency), patches `Info.plist`, and sets `com.jamesmcgee.vela` in every build setting.
-- Syncs Capacitor and checks the Xcode project has no `uk.co.aicoded.app`, `CFBundleURLName` is `com.jamesmcgee.vela`, the `aicoded` URL scheme is kept, `ITSAppUsesFalse` with `ITSAppUsesNonExemptEncryption = false`, and both permission texts say AiCoded.
+- Syncs Capacitor and checks the Xcode project has no `uk.co.aicoded.app`, `CFBundleURLName` is `com.jamesmcgee.vela`, the `aicoded` URL scheme is kept, `ITSAppUsesNonExemptEncryption = false`, and both permission texts say AiCoded.
 - Archives with `DEVELOPMENT_TEAM=UW9RHA37FH`, `PRODUCT_BUNDLE_IDENTIFIER=com.jamesmcgee.vela`, `MARKETING_VERSION=1.5.0`, `CURRENT_PROJECT_VERSION=200N`.
 - Checks the archived app's bundle ID, version and build before export, then exports and uploads to App Store Connect.
 
-Upload takes 10–20 minutes. App Store Connect emails you when processing finishes (usually 5–15 minutes). In TestFlight, open the build, answer the export-compliance question if asked (`ITSAppUsesNonExemptEncryption = false`; the app uses standard HTTPS/TLS only), add yourself under **Internal Testing**, install TestFlight on your iPhone, accept the invite and install AiCoded.
+Upload takes 10–20 minutes. App Store Connect emails you when processing finishes (usually 5–15 minutes). In TestFlight, open the build, answer the export-compliance question if asked (`ITSAppUsesNonExemptEncryption = false`; standard HTTPS/TLS only), add yourself under **Internal Testing**, install TestFlight on your iPhone, accept the invite and install AiCoded.
 
 A tag push such as `ios-v1.5.1` also starts a build.
 
@@ -64,7 +64,7 @@ The icon is the new AiCoded orb: white square (`#ffffff`), dark circle (`#18181b
 - `store/app-icon-1024.svg` is the exact vector source committed in this repo.
 - `scripts/make-assets.mjs` renders it to `store/app-icon-1024.png` (1024×1024 RGB, alpha removed, flattened on white) and copies it to `assets/icon-only.png`.
 - `npx @capacitor/assets generate --ios` writes `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` (1024×1024, no alpha). The workflow fails if that file is missing, is not 1024×1024, or has transparency.
-- The website uses the same icon (`/app-icon-1024.png`, and `/app-icon.svg` for vector-capable browsers).
+- The website uses the same icon (`/app-icon-1024.png` and `/app-icon.svg`).
 
 To change the icon later, edit `store/app-icon-1024.svg` (keep the 1024 viewBox, full-bleed white background, no rounded corners) and run the workflow.
 
