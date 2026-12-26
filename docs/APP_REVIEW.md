@@ -20,18 +20,18 @@ Native iOS integration:
 - Safe-area layout, status bar that matches the website theme, and native splash screen.
 - Links to third-party sites open in the system browser so the app stays on AiCoded.
 - `aicoded://` deep links open the matching screen (for example `aicoded://library`).
-- Microphone, speech recognition and photo library are used only when the user chooses dictation or attaches an image.
+- Microphone and speech recognition are used only when the user chooses dictation.
 
 ## App privacy answers (suggested)
 
 Data linked to the user (used for app functionality only, not tracking):
 
 - Contact info: email address, optional display name.
-- User content: prompts, chats, generated code, saved library items and applets, uploaded images and optional vault entries.
+- User content: prompts, chats, generated code, saved library items and applets, attached text or code files and optional vault entries.
 - Identifiers: account ID and session cookies.
 - Usage data: basic request and sync timestamps needed to operate the service.
 
-Data not collected by the native shell: location, contacts, browsing history, advertising identifiers, purchases.
+Data not collected by the native shell: location, contacts, browsing history, advertising identifiers, purchases, photos.
 
 Third-party processing: prompts are sent to the AI model provider selected for the request so the service can answer, and account/sync data is stored with the service's hosting and database providers. See the privacy page: https://aicoded.co.uk/trust?tab=privacy.
 
