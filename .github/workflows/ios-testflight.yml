@@ -1,16 +1,14 @@
 name: Build and upload to TestFlight
 
-# Needs four repository secrets (Settings -> Secrets and variables -> Actions):
-#   APPLE_TEAM_ID                    Apple Developer Team ID (10 characters)
-#   APP_STORE_CONNECT_API_KEY_ID     Key ID of the App Store Connect API key
-#   APP_STORE_CONNECT_ISSUER_ID      Issuer ID of the App Store Connect API key
-#   APP_STORE_CONNECT_API_KEY        The .p8 key file, base64 encoded
-# See docs/TESTFLIGHT.md for the full steps.
+# Needs four repository secrets: APPLE_TEAM_ID, APP_STORE_CONNECT_API_KEY_ID,
+# APP_STORE_CONNECT_ISSUER_ID and APP_STORE_CONNECT_API_KEY (.p8, base64 or plain).
+# See docs/TESTFLIGHT.md. iOS uses com.jamesmcgee.vela; Android keeps
+# uk.co.aicoded.app from capacitor.config.json.
 on:
   workflow_dispatch:
     inputs:
       marketing_version:
-        description: 'Version shown in TestFlight (for example 1.5.0)'
+        description: 'Marketing version above 1.4.0 (type 1.5.0)'
         required: true
         default: '1.5.0'
   push:
@@ -20,98 +18,118 @@ permissions:
   contents: read
 
 env:
-  # iOS bundle ID. Android keeps appId uk.co.aicoded.app in capacitor.config.json.
   IOS_BUNDLE_ID: com.jamesmcgee.vela
-  # Build number = BUILD_BASE + run number - 1: first run 200, then 201, 202...
-  BUILD_BASE: 200
 
 jobs:
   preflight:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.check.outputs.version }}
     steps:
-      - name: Check Apple secrets
+      - name: Check Apple secrets and version
+        id: check
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
-          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          INPUT_VERSION: ${{ inputs.marketing_version }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
+          set -euo pipefail
           missing=""
-          for name in APPLE_TEAM_ID APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY; do
-            eval "value=\${$name}"
-            [ -n "$value" ] || missing="$missing $name"
+          for n in APPLE_TEAM_ID KEY_ID ISSUER_ID KEY; do
+            [ -n "${!n}" ] || missing="$missing $n"
           done
           if [ -n "$missing" ]; then
-            echo "::error::Missing GitHub secrets:$missing. Follow docs/TESTFLIGHT.md, then run this workflow again."
+            echo "::error::Missing GitHub secrets:$missing. Follow docs/TESTFLIGHT.md, then run again."
             exit 1
           fi
-          echo "All four Apple secrets are set."
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then v="$INPUT_VERSION"; else v="${REF_NAME#ios-v}"; fi
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Marketing version '$v' must look like 1.5.0."
+            exit 1
+          fi
+          highest=$(printf '%s\n%s\n' '1.4.0' "$v" | sort -V | tail -n 1)
+          if [ "$highest" != "$v" ] || [ "$v" = "1.4.0" ]; then
+            echo "::error::Marketing version $v must be higher than 1.4.0 (use 1.5.0)."
+            exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "Version $v is valid. Build number will be 200${{ github.run_number }}."
 
   testflight:
     needs: preflight
     runs-on: macos-latest
     timeout-minutes: 60
+    env:
+      MARKETING_VERSION: ${{ needs.preflight.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+
       - name: Install packages
         run: npm install --no-audit --no-fund
-      - name: Add iOS project
-        run: npx cap add ios
-      - name: Create app icon and splash source images
-        run: node scripts/make-assets.mjs
-      - name: Generate app icon and splash screens
-        run: npx @capacitor/assets generate --ios
-      - name: Patch Info.plist and bundle ID
-        run: node scripts/patch-ios.mjs
-      - name: Sync Capacitor
-        run: npx cap sync ios
+
+      - name: Add iOS project and generate app icon
+        run: |
+          set -euo pipefail
+          npx cap add ios
+          node scripts/make-assets.mjs
+          npx @capacitor/assets generate --ios
+          ICON=ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png
+          test -f "$ICON"
+          W=$(sips -g pixelWidth "$ICON" | awk '/pixelWidth/{print $2}')
+          H=$(sips -g pixelHeight "$ICON" | awk '/pixelHeight/{print $2}')
+          A=$(sips -g hasAlpha "$ICON" | awk '/hasAlpha/{print $2}')
+          echo "AppIcon: ${W}x${H}, alpha=${A}"
+          [ "$W" = "1024" ] && [ "$H" = "1024" ] && [ "$A" = "no" ]
+          grep -q 'AppIcon-512@2x.png' ios/App/App/Assets.xcassets/AppIcon.appiconset/Contents.json
+
+      - name: Patch Info.plist, sync and verify bundle ID
+        run: |
+          set -euo pipefail
+          node scripts/patch-ios.mjs
+          npx cap sync ios
+          P=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLName' "$P" | grep -Fx "$IOS_BUNDLE_ID"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$P" | grep -Fx aicoded
+          /usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$P" | grep -Fx false
+          /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$P" | grep -Fq AiCoded
+          /usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$P" | grep -Fq AiCoded
+          grep -q "PRODUCT_BUNDLE_IDENTIFIER = $IOS_BUNDLE_ID;" ios/App/App.xcodeproj/project.pbxproj
+          if grep -Rq 'uk.co.aicoded.app' ios/App/App.xcodeproj/project.pbxproj "$P"; then
+            echo "::error::Old Android bundle ID found in the iOS project."
+            exit 1
+          fi
+
       - name: Write App Store Connect API key
         env:
-          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+          KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
         run: |
           python3 - <<'PY'
           import base64, os, pathlib
-          raw = os.environ["APP_STORE_CONNECT_API_KEY"].strip()
-          if raw.startswith("-----BEGIN"):
-              data = raw.encode()
-          else:
-              data = base64.b64decode(raw)
-          if b"PRIVATE KEY" not in data:
-              raise SystemExit("APP_STORE_CONNECT_API_KEY is not a .p8 key or a base64 .p8 key")
-          path = pathlib.Path("/tmp/appstore-connect.p8")
-          path.write_bytes(data)
-          path.chmod(0o600)
+          raw = os.environ['KEY'].strip()
+          data = raw.encode() if raw.startswith('-----BEGIN') else base64.b64decode(raw)
+          if b'PRIVATE KEY' not in data:
+              raise SystemExit('APP_STORE_CONNECT_API_KEY is not a .p8 key or a base64 .p8 key')
+          p = pathlib.Path('/tmp/appstore-connect.p8')
+          p.write_bytes(data)
+          p.chmod(0o600)
           PY
-      - name: Set version
-        id: version
-        run: |
-          set -euo pipefail
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION="${{ inputs.marketing_version }}"
-          else
-            VERSION="${GITHUB_REF_NAME#ios-v}"
-          fi
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Marketing version must look like 1.5.0 (got: $VERSION)"
-            exit 1
-          fi
-          BUILD=$((BUILD_BASE + GITHUB_RUN_NUMBER - 1))
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
-          echo "AiCoded $VERSION build $BUILD for $IOS_BUNDLE_ID"
-      - name: Archive and upload to TestFlight
+
+      - name: Archive, export and upload to TestFlight
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
-          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           KEY_PATH: /tmp/appstore-connect.p8
-          MARKETING_VERSION: ${{ steps.version.outputs.version }}
-          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+          BUILD_NUMBER: 200${{ github.run_number }}
         run: |
           set -euo pipefail
+          echo "Building AiCoded $MARKETING_VERSION ($BUILD_NUMBER) for $IOS_BUNDLE_ID"
           cat > ios/App/ExportOptions.plist <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -127,11 +145,25 @@ jobs:
           </plist>
           PLIST
           cd ios/App
-          xcodebuild -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build/AiCoded.xcarchive" archive \
-            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
-            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
-          xcodebuild -exportArchive -archivePath "$PWD/build/AiCoded.xcarchive" -exportOptionsPlist "$PWD/ExportOptions.plist" -exportPath "$PWD/build/export" \
-            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+          ARCHIVE="$PWD/build/AiCoded.xcarchive"
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$ARCHIVE" archive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            CODE_SIGN_STYLE=Automatic \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" \
+            -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+          APP=$(find "$ARCHIVE/Products/Applications" -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP"
+          BUILT_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          BUILT_VER=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
+          BUILT_BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
+          echo "Archive: $BUILT_ID $BUILT_VER ($BUILT_BUILD)"
+          [ "$BUILT_ID" = "$IOS_BUNDLE_ID" ] && [ "$BUILT_VER" = "$MARKETING_VERSION" ] && [ "$BUILT_BUILD" = "$BUILD_NUMBER" ]
+          xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$PWD/ExportOptions.plist" \
+            -exportPath "$PWD/build/export" -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID"
+
       - name: Upload build artifact
         if: always()
         uses: actions/upload-artifact@v4
