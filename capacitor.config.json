@@ -7,7 +7,8 @@
     "androidScheme": "https",
     "iosScheme": "https",
     "cleartext": false,
-    "errorPath": "offline.html"
+    "errorPath": "offline.html",
+    "allowNavigation": ["aicoded.co.uk", "*.aicoded.co.uk"]
   },
   "android": {
     "allowMixedContent": false,
@@ -17,7 +18,7 @@
   "ios": {
     "contentInset": "never",
     "scrollEnabled": true,
-    "limitsNavigationsToAppBoundDomains": false,
+    "limitsNavigationToAppBoundDomains": false,
     "allowLinkPreview": false
   },
   "plugins": {
