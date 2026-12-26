@@ -1,83 +1,94 @@
-# TestFlight setup
+# TestFlight setup and release runbook
 
-Do these steps once the Apple Developer account is available. Nothing here puts an Apple key in the repository: the `.p8` file goes into GitHub Actions secrets only.
+The App Store Connect record already exists. Its fixed details come from an older app record and **cannot be edited**:
 
-## 1. Apple Developer and App Store Connect
+| Field | Value |
+| --- | --- |
+| Apple ID | `6811132796` |
+| Bundle ID | `com.jamesmcgee.vela` |
+| SKU | `vela-ios` |
+| Team ID | `UW9RHA37FH` |
+| Existing TestFlight versions | 1.0.0 to 1.4.0; highest known build 12 (1.4.0, expired) |
+| Current version page | 1.2.0 with build 9 (Prepare for Submission) |
 
-The iOS app record already exists in App Store Connect: name **AiCoded**, Apple ID **6811132796**, SKU **`vela-ios`**, bundle ID **`com.jamesmcgee.vela`**, team ID **`UW9RHA37FH`**. Check the bundle ID matches before uploading.
+The JEMA Software Ltd entity was pending and showed an Agreement Update dialog, so a new app record could not be created. This repo builds for the existing record with **`com.jamesmcgee.vela`**.
 
-For a new record, or to check the identifiers:
+Do not create a new app record. Do not change `appId` in `capacitor.config.json`: Android still uses `uk.co.aicoded.app`. iOS reads `IOS_BUNDLE_ID=com.jamesmcgee.vela`; `scripts/patch-ios.mjs` rewrites the generated Xcode project and `Info.plist` to that ID.
 
-1. Sign in at [developer.apple.com](https://developer.apple.com/account) and note the **Team ID** (10 characters) under Membership details.
-2. In [App Store Connect](https://appstoreconnect.apple.com) open **Apps** and click **+ → New App** if the record is missing.
-   - Platform: **iOS**
-   - Name: **AiCoded**
-   - Primary language: **English (U.K.)**
-   - Bundle ID: **`com.jamesmcgee.vela`** (choose it from the list; register it under Certificates, Identifiers & Profiles → Identifiers if it is missing)
-   - SKU: **`vela-ios`**
-   - User access: **Full Access**
-3. Accept any pending agreements in Business and Agreements, Tax and Banking. Uploads fail while an agreement is pending.
+No Apple key goes in this repository. Put the `.p8` file in GitHub Actions secrets only.
 
-The display name, bundle ID, privacy texts and export-compliance answer come from `scripts/patch-ios.mjs` and `capacitor.config.json`, so no Xcode editing is needed on your Mac. The iOS workflows set `IOS_BUNDLE_ID=com.jamesmcgee.vela`, and `scripts/patch-ios.mjs` writes it into `Info.plist` and the Xcode project. Android keeps appId `uk.co.aicoded.app` in `capacitor.config.json`.
+## 1. GitHub secrets
 
-## 2. Create an App Store Connect API key
-
-1. In App Store Connect open **Users and Access → Integrations → App Store Connect API**.
-2. Open the **Team Keys** tab and click **+**.
-3. Name it `AiCoded GitHub TestFlight` and give it **Admin** access. Admin lets the build machine create signing certificates and provisioning profiles automatically.
-4. Click **Generate**, then **Download API Key**. Apple only lets you download the `.p8` file once. Save it safely; do not commit it.
-5. Note the **Key ID** on the key row and the **Issuer ID** above the table.
-
-## 3. Add four GitHub secrets
-
-Open the GitHub repo `JamesEdwardMcGee/aicoded-mobile` → **Settings → Secrets and variables → Actions → New repository secret** and add:
+Repository **Settings → Secrets and variables → Actions → New repository secret**:
 
 | Secret name | Value |
 | --- | --- |
-| `APPLE_TEAM_ID` | The 10-character Team ID from step 1 |
-| `APP_STORE_CONNECT_ISSUER_ID` | The Issuer ID from step 2 |
-| `APP_STORE_CONNECT_API_KEY_ID` | The Key ID from step 2 |
-| `APP_STORE_CONNECT_API_KEY` | The contents of the `.p8` file, base64 encoded |
+| `APPLE_TEAM_ID` | `UW9RHA37FH` |
+| `APP_STORE_CONNECT_ISSUER_ID` | Issuer ID under Users and Access → Integrations → App Store Connect API → Team Keys |
+| `APP_STORE_CONNECT_API_KEY_ID` | Key ID of an App Store Connect API key (Admin access lets the runner create signing certificates and profiles) |
+| `APP_STORE_CONNECT_API_KEY` | The `.p8` file contents, base64 encoded (plain `.p8` text is also accepted) |
 
-To base64 encode the key on a Mac:
+On a Mac: `base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy`.
 
-```bash
-base64 -i AuthKey_XXXXXXXXXX.p8 | pbcopy
-```
+Pending agreements, tax and banking details in App Store Connect can still block the upload.
 
-Paste that into `APP_STORE_CONNECT_API_KEY`. The workflow also accepts the plain `.p8` text if you prefer.
+## 2. Run the workflow
 
-## 4. Run the workflow
+1. Open **Actions → Build and upload to TestFlight → Run workflow**.
+2. Branch: `main`.
+3. **Marketing version**: type **`1.5.0`** (the default). It must be above `1.4.0`; the workflow stops on `1.4.0` or lower. The existing App Store version page stays `1.2.0`; attach the new build to that page when you submit.
+4. Click **Run workflow**. The build number is **`200` + the GitHub run number**, a plain integer (run 1 → `2001`, run 2 → `2002`, and so on). Every run is above build 12.
 
-1. Open the repo's **Actions** tab → **Build and upload to TestFlight** → **Run workflow**.
-2. Leave the version as `1.5.0` for the first build and run it.
-3. The workflow checks the secrets, generates the Xcode project, adds the icon and splash screens from `resources/icon.png`, sets the bundle ID `com.jamesmcgee.vela`, patches `Info.plist`, archives the app with automatic signing and uploads it to App Store Connect. The build number is a plain integer: the first run gets **200**, the next run **201**, and so on (`BUILD_BASE` 200 + run number − 1). Re-running the same workflow run keeps the same build number; start a new run to upload another build.
-4. Watch the run. The upload step can take 10–20 minutes. When it finishes, App Store Connect emails you that processing is complete (usually 5–15 minutes later).
-5. In App Store Connect → **TestFlight**, open the build, answer any export-compliance question (the app already declares `ITSAppUsesNonExemptEncryption = false`), and add yourself under **Internal Testing**. Install **TestFlight** from the App Store on your iPhone, accept the invite, and install AiCoded.
-6. In App Store Connect open the app → **Distribution** → **+ Version or Platform** → **iOS**. Enter version **1.5.0** (the same number as the workflow input), fill in the version page from `store/listing.md`, add the demo account under App Review Information from `docs/APP_REVIEW.md`, and attach the processed build.
+What the workflow does:
 
-You can also trigger a build by pushing a tag such as `ios-v1.5.1`.
+- Generates the Xcode project, turns the new AiCoded orb icon into the iOS `AppIcon` set (checked as 1024×1024 with no transparency), patches `Info.plist`, and sets `com.jamesmcgee.vela` in every build setting.
+- Syncs Capacitor and checks the Xcode project has no `uk.co.aicoded.app`, `CFBundleURLName` is `com.jamesmcgee.vela`, the `aicoded` URL scheme is kept, `ITSAppUsesNonExemptEncryption = false`, and both permission texts say AiCoded.
+- Archives with `DEVELOPMENT_TEAM=UW9RHA37FH`, `PRODUCT_BUNDLE_IDENTIFIER=com.jamesmcgee.vela`, `MARKETING_VERSION=1.5.0`, `CURRENT_PROJECT_VERSION=200N`.
+- Checks the archived app's bundle ID, version and build before export, then exports and uploads to App Store Connect.
 
-## 5. After the first build
+Upload takes 10–20 minutes. App Store Connect emails you when processing finishes (usually 5–15 minutes). In TestFlight, open the build, answer the export-compliance question if asked (`ITSAppUsesNonExemptEncryption = false`; standard HTTPS/TLS only), add yourself under **Internal Testing**, install TestFlight on your iPhone, accept the invite and install AiCoded.
 
-- Website changes need no new build: the app loads the live site and updates immediately. Sync between devices happens automatically while both are open.
-- Shell changes (icon, splash, permissions, plugins, `capacitor.config.json`) need a new workflow run. Increase the version in the workflow input (for example `1.5.1`); the build number increases on its own.
-- TestFlight builds expire after 90 days. Start a new workflow run to refresh.
-- Before submitting to App Review, fill in the App Information and version page using `store/listing.md` and paste the notes from `docs/APP_REVIEW.md`.
+A tag push such as `ios-v1.5.1` also starts a build.
+
+## 3. After a build
+
+- Website changes need no new build: the app loads `https://aicoded.co.uk`.
+- Shell changes (icon, splash, permissions, plugins, `capacitor.config.json`, workflows) need a new run. Raise the marketing version above the last one (for example `1.5.1`); the build number rises on its own.
+- TestFlight builds expire after 90 days. Run again to refresh.
+- Before App Review, fill in App Information, the version page, App Privacy, Age Rating, Test Information and App Compliance from `store/listing.md`, `store/APP_STORE_FIELDS.md` and `docs/APP_REVIEW.md`.
+
+## App icon
+
+The icon is the new AiCoded orb: white square (`#ffffff`), dark circle (`#18181b`, centre 512,512, radius 480), two light eyes (`#f4f4f5`), 1024×1024, square, no rounded corners, no transparency.
+
+- `store/app-icon-1024.svg` is the exact vector source committed in this repo.
+- `scripts/make-assets.mjs` renders it to `store/app-icon-1024.png` (1024×1024 RGB, alpha removed, flattened on white) and copies it to `assets/icon-only.png`.
+- `npx @capacitor/assets generate --ios` writes `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` (1024×1024, no alpha). The workflow fails if that file is missing, is not 1024×1024, or has transparency.
+- The website uses the same icon (`/app-icon-1024.png` and `/app-icon.svg`).
+
+To change the icon later, edit `store/app-icon-1024.svg` (keep the 1024 viewBox, full-bleed white background, no rounded corners) and run the workflow.
+
+## Permissions and app identity
+
+`scripts/patch-ios.mjs` keeps only the permissions the app uses:
+
+- Microphone: `NSMicrophoneUsageDescription` — "AiCoded uses the microphone when you tap the mic to dictate a prompt."
+- Speech recognition: `NSSpeechRecognitionUsageDescription` — "AiCoded turns speech into text when you use dictation."
+
+Unused permission keys (Bluetooth, Health, camera, location, contacts, photos, motion, local network, Face ID, tracking) are removed if a template ever includes them. Display name is AiCoded; `CFBundleURLName` is `com.jamesmcgee.vela`; `aicoded://` deep links are kept.
 
 ## Troubleshooting
 
-- **"Missing GitHub secrets"**: add the four secrets in step 3 and rerun.
-- **"No signing certificate / profile"**: use an API key with **Admin** access, confirm `APPLE_TEAM_ID` is correct, and check the bundle ID `com.jamesmcgee.vela` exists and matches the App Store Connect app record.
-- **"The provided entity is missing" or agreement errors**: finish pending agreements, tax and banking details in App Store Connect.
-- **Upload rejected for a duplicate build number**: start a new workflow run; each run gets the next build number. Re-running an old run keeps its build number.
-- **Build fails on a new Xcode version**: open the run log and check the last 40 lines of the `Archive and upload to TestFlight` step.
+- **Missing GitHub secrets**: add the four secrets above and rerun.
+- **Signing certificate or profile error**: use an App Store Connect API key with Admin access; confirm `APPLE_TEAM_ID` is `UW9RHA37FH` and the App Store Connect record uses `com.jamesmcgee.vela`.
+- **Agreement or entity error**: finish pending agreements, tax and banking details in App Store Connect.
+- **Version rejected**: type `1.5.0` or higher in the workflow input.
+- **Duplicate build number**: rerun the workflow; a new run gets a new build number (`200N`).
+- **New Xcode version fails**: read the last 40 lines of the `Archive, export and upload to TestFlight` step.
 
-## Optional: open https://aicoded.co.uk links in the app
+## Deep links and web URLs
 
-The `aicoded://` scheme works today (for example `aicoded://library`). To make regular `https://aicoded.co.uk` links open in the app instead of Safari, add these files on the website after the Apple Team ID is known:
-
-- `https://aicoded.co.uk/.well-known/apple-app-site-association` with `appIDs: ["<TEAM_ID>.com.jamesmcgee.vela"]` and the paths you want to open in the app.
-- `https://aicoded.co.uk/.well-known/assetlinks.json` with the SHA-256 fingerprint of the Android signing key.
-
-Android already declares `autoVerify` app links for `aicoded.co.uk`; verification only succeeds once `assetlinks.json` exists.
+- `capacitor.config.json` loads `https://aicoded.co.uk`. `allowNavigation` allows only `aicoded.co.uk` and `*.aicoded.co.uk`. Other http(s) links open in the system browser (Safari), not in an in-app browser.
+- `aicoded://` deep links work today (for example `aicoded://library`), with `CFBundleURLName` set to `com.jamesmcgee.vela`.
+- Android declares https app links for `aicoded.co.uk`; they verify once `https://aicoded.co.uk/.well-known/assetlinks.json` lists the Android signing-key fingerprint.
+- iOS universal links (`https://aicoded.co.uk/...` opening the app) are **not enabled**: no Associated Domains entitlement is added, so https links open in Safari. To enable them later, add the Associated Domains capability (`applinks:aicoded.co.uk`) for `com.jamesmcgee.vela` and publish `https://aicoded.co.uk/.well-known/apple-app-site-association` with `appIDs: ["UW9RHA37FH.com.jamesmcgee.vela"]`.
