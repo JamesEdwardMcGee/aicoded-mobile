@@ -1,0 +1,14 @@
+{
+  "appId": "uk.co.aicoded.app",
+  "appName": "AiCoded",
+  "webDir": "www",
+  "server": {
+    "url": "https://aicoded.co.uk",
+    "androidScheme": "https",
+    "iosScheme": "https",
+    "cleartext": false
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}
