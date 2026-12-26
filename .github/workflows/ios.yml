@@ -1,15 +1,23 @@
-name: Generate iOS project
+name: Build iOS simulator
 
-# iOS builds need a Mac with Xcode and an Apple signing account, so this
-# workflow only runs when you start it by hand. It makes the Xcode project
-# and checks that the simulator build compiles without signing.
+# Checks that the iOS project, app icon, Info.plist and Capacitor plugins
+# compile on every change. Signing and TestFlight live in ios-testflight.yml.
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'store/**'
+      - 'README.md'
   workflow_dispatch: {}
+
+permissions:
+  contents: read
 
 jobs:
   ios:
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,15 +27,22 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Add iOS project
         run: npx cap add ios
+      - name: Create app icon and splash source images
+        run: node scripts/make-assets.mjs
+      - name: Generate app icon and splash screens
+        run: npx @capacitor/assets generate --ios
+      - name: Patch Info.plist
+        run: node scripts/patch-ios.mjs
       - name: Sync Capacitor
         run: npx cap sync ios
       - name: Check simulator build
         run: |
           cd ios/App
-          xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug build CODE_SIGNING_ALLOWED=NO | tail -30
+          xcodebuild -project App.xcodeproj -scheme App -sdk iphonesimulator -configuration Debug -destination 'generic/platform=iOS Simulator' build CODE_SIGNING_ALLOWED=NO | tail -40
       - name: Upload Xcode project
         uses: actions/upload-artifact@v4
         with:
           name: aicoded-ios-project
           path: ios/App
           if-no-files-found: error
+          retention-days: 14
