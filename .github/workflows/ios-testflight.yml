@@ -1,0 +1,130 @@
+name: Build and upload to TestFlight
+
+# Needs four repository secrets (Settings -> Secrets and variables -> Actions):
+#   APPLE_TEAM_ID                    Apple Developer Team ID (10 characters)
+#   APP_STORE_CONNECT_API_KEY_ID     Key ID of the App Store Connect API key
+#   APP_STORE_CONNECT_ISSUER_ID      Issuer ID of the App Store Connect API key
+#   APP_STORE_CONNECT_API_KEY        The .p8 key file, base64 encoded
+# See docs/TESTFLIGHT.md for the full steps.
+on:
+  workflow_dispatch:
+    inputs:
+      marketing_version:
+        description: 'Version shown in TestFlight (for example 1.0.0)'
+        required: true
+        default: '1.0.0'
+  push:
+    tags: ['ios-v*']
+
+permissions:
+  contents: read
+
+jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Apple secrets
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          missing=""
+          for name in APPLE_TEAM_ID APP_STORE_CONNECT_API_KEY_ID APP_STORE_CONNECT_ISSUER_ID APP_STORE_CONNECT_API_KEY; do
+            eval "value=\${$name}"
+            [ -n "$value" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing GitHub secrets:$missing. Follow docs/TESTFLIGHT.md, then run this workflow again."
+            exit 1
+          fi
+          echo "All four Apple secrets are set."
+
+  testflight:
+    needs: preflight
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Install packages
+        run: npm install --no-audit --no-fund
+      - name: Add iOS project
+        run: npx cap add ios
+      - name: Create app icon and splash source images
+        run: node scripts/make-assets.mjs
+      - name: Generate app icon and splash screens
+        run: npx @capacitor/assets generate --ios
+      - name: Patch Info.plist
+        run: node scripts/patch-ios.mjs
+      - name: Sync Capacitor
+        run: npx cap sync ios
+      - name: Write App Store Connect API key
+        env:
+          APP_STORE_CONNECT_API_KEY: ${{ secrets.APP_STORE_CONNECT_API_KEY }}
+        run: |
+          python3 - <<'PY'
+          import base64, os, pathlib
+          raw = os.environ["APP_STORE_CONNECT_API_KEY"].strip()
+          if raw.startswith("-----BEGIN"):
+              data = raw.encode()
+          else:
+              data = base64.b64decode(raw)
+          if b"PRIVATE KEY" not in data:
+              raise SystemExit("APP_STORE_CONNECT_API_KEY is not a .p8 key or a base64 .p8 key")
+          path = pathlib.Path("/tmp/appstore-connect.p8")
+          path.write_bytes(data)
+          path.chmod(0o600)
+          PY
+      - name: Set version
+        id: version
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "version=${{ inputs.marketing_version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${GITHUB_REF_NAME#ios-v}" >> "$GITHUB_OUTPUT"
+          fi
+          echo "build=${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - name: Archive and upload to TestFlight
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+          KEY_PATH: /tmp/appstore-connect.p8
+          MARKETING_VERSION: ${{ steps.version.outputs.version }}
+          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+        run: |
+          set -euo pipefail
+          cat > ios/App/ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><true/>
+          </dict>
+          </plist>
+          PLIST
+          cd ios/App
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath "$PWD/build/AiCoded.xcarchive" archive \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" PRODUCT_BUNDLE_IDENTIFIER="uk.co.aicoded.app" MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+          xcodebuild -exportArchive -archivePath "$PWD/build/AiCoded.xcarchive" -exportOptionsPlist "$PWD/ExportOptions.plist" -exportPath "$PWD/build/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$APP_STORE_CONNECT_API_KEY_ID" -authenticationKeyIssuerID "$APP_STORE_CONNECT_ISSUER_ID"
+      - name: Upload build artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aicoded-ios-testflight-build
+          path: |
+            ios/App/build/export/*.ipa
+            ios/App/build/AiCoded.xcarchive
+          if-no-files-found: ignore
+          retention-days: 14
