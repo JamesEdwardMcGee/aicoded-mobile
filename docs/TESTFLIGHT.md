@@ -37,13 +37,13 @@ Pending agreements, tax and banking details in App Store Connect can still block
 1. Open **Actions → Build and upload to TestFlight → Run workflow**.
 2. Branch: `main`.
 3. **Marketing version**: type **`1.5.0`** (the default). It must be above `1.4.0`; the workflow stops on `1.4.0` or lower. The existing App Store version page stays `1.2.0`; attach the new build to that page when you submit.
-4. Click **Run workflow**. The build number is **`200` + the GitHub run number**, a plain integer (run 1 → `2001`, run 2 → `2002`, and so on). Every run is above build 12.
+4. Click **Run workflow**. The build number is **`200` + (GitHub run number − 1)**: the first run is `200`, the next run `201`, and so on. Every run is above build 12.
 
 What the workflow does:
 
 - Generates the Xcode project, turns the new AiCoded orb icon into the iOS `AppIcon` set (checked as 1024×1024 with no transparency), patches `Info.plist`, and sets `com.jamesmcgee.vela` in every build setting.
 - Syncs Capacitor and checks the Xcode project has no `uk.co.aicoded.app`, `CFBundleURLName` is `com.jamesmcgee.vela`, the `aicoded` URL scheme is kept, `ITSAppUsesNonExemptEncryption = false`, and both permission texts say AiCoded.
-- Archives with `DEVELOPMENT_TEAM=UW9RHA37FH`, `PRODUCT_BUNDLE_IDENTIFIER=com.jamesmcgee.vela`, `MARKETING_VERSION=1.5.0`, `CURRENT_PROJECT_VERSION=200N`.
+- Archives with `DEVELOPMENT_TEAM=UW9RHA37FH`, `PRODUCT_BUNDLE_IDENTIFIER=com.jamesmcgee.vela`, `MARKETING_VERSION=1.5.0`, `CURRENT_PROJECT_VERSION=200` on the first run, +1 each run.
 - Checks the archived app's bundle ID, version and build before export, then exports and uploads to App Store Connect.
 
 Upload takes 10–20 minutes. App Store Connect emails you when processing finishes (usually 5–15 minutes). In TestFlight, open the build, answer the export-compliance question if asked (`ITSAppUsesNonExemptEncryption = false`; standard HTTPS/TLS only), add yourself under **Internal Testing**, install TestFlight on your iPhone, accept the invite and install AiCoded.
@@ -61,12 +61,13 @@ A tag push such as `ios-v1.5.1` also starts a build.
 
 The icon is the new AiCoded orb: white square (`#ffffff`), dark circle (`#18181b`, centre 512,512, radius 480), two light eyes (`#f4f4f5`), 1024×1024, square, no rounded corners, no transparency.
 
-- `store/app-icon-1024.svg` is the exact vector source committed in this repo.
-- `scripts/make-assets.mjs` renders it to `store/app-icon-1024.png` (1024×1024 RGB, alpha removed, flattened on white) and copies it to `assets/icon-only.png`.
+- `resources/icon.png` is the master icon committed in this repo: 1024×1024 PNG, white background, no alpha, no rounded corners.
+- `store/app-icon-1024.svg` is the vector drawing of the same orb geometry.
+- `scripts/make-assets.mjs` checks `resources/icon.png` (1024×1024, no alpha) and copies it to `store/app-icon-1024.png` and `assets/icon-only.png`.
 - `npx @capacitor/assets generate --ios` writes `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` (1024×1024, no alpha). The workflow fails if that file is missing, is not 1024×1024, or has transparency.
 - The website uses the same icon (`/app-icon-1024.png` and `/app-icon.svg`).
 
-To change the icon later, edit `store/app-icon-1024.svg` (keep the 1024 viewBox, full-bleed white background, no rounded corners) and run the workflow.
+To change the icon later, replace `resources/icon.png` (1024×1024, full-bleed white background, no rounded corners, no alpha), update `store/app-icon-1024.svg` to match, and run the workflow.
 
 ## Permissions and app identity
 
@@ -83,7 +84,7 @@ Unused permission keys (Bluetooth, Health, camera, location, contacts, photos, m
 - **Signing certificate or profile error**: use an App Store Connect API key with Admin access; confirm `APPLE_TEAM_ID` is `UW9RHA37FH` and the App Store Connect record uses `com.jamesmcgee.vela`.
 - **Agreement or entity error**: finish pending agreements, tax and banking details in App Store Connect.
 - **Version rejected**: type `1.5.0` or higher in the workflow input.
-- **Duplicate build number**: rerun the workflow; a new run gets a new build number (`200N`).
+- **Duplicate build number**: rerun the workflow; a new run gets a new build number (`201`, `202`, ...).
 - **New Xcode version fails**: read the last 40 lines of the `Archive, export and upload to TestFlight` step.
 
 ## Deep links and web URLs

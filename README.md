@@ -23,8 +23,8 @@ Apple Team ID: `UW9RHA37FH`.
 
 The app icon is the new AiCoded orb: white square (`#ffffff`), dark circle (`#18181b`, centre 512,512, radius 480), two light eyes (`#f4f4f5`), 1024×1024, square, no rounded corners and no transparency. The same icon is used on the website.
 
-- `store/app-icon-1024.svg` is the exact source stored in the repo.
-- `node scripts/make-assets.mjs` renders it to `store/app-icon-1024.png` (1024×1024 RGB, no alpha) and `assets/icon-only.png`, plus splash and Android foreground images.
+- `resources/icon.png` is the master icon stored in the repo (1024×1024 PNG, white background, no alpha, no rounded corners); `store/app-icon-1024.svg` is the vector drawing of the same orb.
+- `node scripts/make-assets.mjs` checks `resources/icon.png` and copies it to `store/app-icon-1024.png` and `assets/icon-only.png`, plus splash and Android foreground images.
 - `npx @capacitor/assets generate --ios` produces `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` (1024×1024, no alpha). The workflows check this.
 
 ## Permissions
@@ -42,7 +42,7 @@ Only microphone and speech recognition are declared (`NSMicrophoneUsageDescripti
 
 ## TestFlight
 
-Follow `docs/TESTFLIGHT.md`. In short: add the four Apple secrets (`APPLE_TEAM_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_KEY`), then run **Actions → Build and upload to TestFlight → Run workflow** on `main` with marketing version **`1.5.0`**. The build number is `200` + the GitHub run number (plain integer above 12, for example `2001`). Attach the new build to the existing `1.2.0` version page; do not create a new app record.
+Follow `docs/TESTFLIGHT.md`. In short: add the four Apple secrets (`APPLE_TEAM_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_KEY`), then run **Actions → Build and upload to TestFlight → Run workflow** on `main` with marketing version **`1.5.0`**. The build number is `200` on the first run, then +1 each run (plain integer above 12). Attach the new build to the existing `1.2.0` version page; do not create a new app record.
 
 No secrets, keys, cookies or passwords are stored in this repository. TestFlight secrets live in GitHub Actions secrets. The demo account password is kept outside the repo.
 
