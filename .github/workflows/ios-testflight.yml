@@ -18,7 +18,10 @@ permissions:
   contents: read
 
 env:
+  # iOS bundle ID. Android keeps appId uk.co.aicoded.app in capacitor.config.json.
   IOS_BUNDLE_ID: com.jamesmcgee.vela
+  # Build number = BUILD_BASE + run number - 1: first run 200, then 201, 202...
+  BUILD_BASE: 200
 
 jobs:
   preflight:
@@ -56,7 +59,7 @@ jobs:
             exit 1
           fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
-          echo "Version $v is valid. Build number will be 200${{ github.run_number }}."
+          echo "Version $v is valid. Build number will be $((BUILD_BASE + ${{ github.run_number }} - 1))."
 
   testflight:
     needs: preflight
@@ -126,7 +129,7 @@ jobs:
           KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
           ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
           KEY_PATH: /tmp/appstore-connect.p8
-          BUILD_NUMBER: 200${{ github.run_number }}
+          BUILD_NUMBER: ${{ 200 + github.run_number - 1 }}
         run: |
           set -euo pipefail
           echo "Building AiCoded $MARKETING_VERSION ($BUILD_NUMBER) for $IOS_BUNDLE_ID"

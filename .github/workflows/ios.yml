@@ -48,7 +48,7 @@ jobs:
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO build \
-            PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" MARKETING_VERSION=1.5.0 CURRENT_PROJECT_VERSION=2001
+            PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" MARKETING_VERSION=1.5.0 CURRENT_PROJECT_VERSION=200
           APP=build/dd/Build/Products/Debug-iphonesimulator/App.app
           P="$APP/Info.plist"
           test -f "$P"
