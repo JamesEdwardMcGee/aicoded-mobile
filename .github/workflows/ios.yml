@@ -56,6 +56,7 @@ jobs:
           W=ios/App/AiCodedWidgets
           S=ios/App/AiCodedShare
           PBX=ios/App/App.xcodeproj/project.pbxproj
+          plutil -lint "$PBX"
           plutil -lint "$P" "$W/Info.plist" "$S/Info.plist" ios/App/App/App.entitlements "$W/AiCodedWidgets.entitlements" "$S/AiCodedShare.entitlements"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLName' "$P" | grep -Fx "$IOS_BUNDLE_ID"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$P" | grep -Fx aicoded
@@ -109,9 +110,8 @@ jobs:
           import re, sys
           lines = open(sys.argv[1], errors="replace").read().splitlines()
           pick = [l for l in lines if re.search(r"error:|xcodebuild:|could not|failed|scheme", l, re.I)]
-          if not pick:
-              pick = lines[-30:]
-          msg = " | ".join(pick[:25])[:6000]
+          tail = lines[-25:]
+          msg = " | ".join((pick[:15] + ["---TAIL---"] + tail)[:40])[:8000]
           msg = msg.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
           print(f"::error title=xcodebuild failure::{msg}")
           PY
