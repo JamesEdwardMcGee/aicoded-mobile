@@ -47,25 +47,54 @@ jobs:
           echo "AppIcon.appiconset/AppIcon-512@2x.png: ${W}x${H}, alpha=${A}"
           [ "$W" = "1024" ] && [ "$H" = "1024" ] && [ "$A" = "no" ]
           grep -q 'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;' ios/App/App.xcodeproj/project.pbxproj
-      - name: Patch and sync
+          npx cap sync ios
+      - name: Patch Apple features and verify project
         run: |
           set -euo pipefail
           node scripts/patch-ios.mjs
-          npx cap sync ios
           P=ios/App/App/Info.plist
+          W=ios/App/AiCodedWidgets
+          S=ios/App/AiCodedShare
           PBX=ios/App/App.xcodeproj/project.pbxproj
+          plutil -lint "$P" "$W/Info.plist" "$S/Info.plist" ios/App/App/App.entitlements "$W/AiCodedWidgets.entitlements" "$S/AiCodedShare.entitlements"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLName' "$P" | grep -Fx "$IOS_BUNDLE_ID"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$P" | grep -Fx aicoded
           /usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$P" | grep -Fx false
           /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$P" | grep -Fx 'AiCoded uses the microphone when you tap the mic to dictate a prompt.'
           /usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$P" | grep -Fx 'AiCoded turns speech into text when you use dictation.'
-          grep -q "PRODUCT_BUNDLE_IDENTIFIER = $IOS_BUNDLE_ID;" "$PBX"
-          grep -q "DEVELOPMENT_TEAM = $IOS_TEAM_ID;" "$PBX"
-          grep -q 'CODE_SIGN_STYLE = Automatic;' "$PBX"
-          if grep 'PRODUCT_BUNDLE_IDENTIFIER' "$PBX" | grep -v "PRODUCT_BUNDLE_IDENTIFIER = $IOS_BUNDLE_ID;" | grep -q .; then
+          /usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$P" | grep -Fx true
+          /usr/libexec/PlistBuddy -c 'Print :NSUserActivityTypes:0' "$P" | grep -Fx uk.co.aicoded.handoff
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$W/Info.plist" | grep -Fx com.apple.widgetkit-extension
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$S/Info.plist" | grep -Fx com.apple.share-services
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPrincipalClass' "$S/Info.plist" | grep -Fx ShareViewController
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' ios/App/App/App.entitlements | grep -Fx "group.$IOS_BUNDLE_ID"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$W/AiCodedWidgets.entitlements" | grep -Fx "group.$IOS_BUNDLE_ID"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.security.application-groups:0' "$S/AiCodedShare.entitlements" | grep -Fx "group.$IOS_BUNDLE_ID"
+          /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' ios/App/App/App.entitlements | grep -Fx applinks:aicoded.co.uk
+          if /usr/libexec/PlistBuddy -c 'Print' "$P" | grep -Eq 'NS(Bluetooth|Health|Camera|Location|Contacts|PhotoLibrary|Motion|LocalNetwork|FaceID|Reminders|Calendars|AppleMusic|HomeKit|UserTracking)[A-Za-z]*UsageDescription'; then
+            echo "::error::Unused permission key found in Info.plist."
+            exit 1
+          fi
+          for f in ios/App/App/Apple/Shared.swift ios/App/App/Apple/LiveActivityAttributes.swift ios/App/App/Apple/AppleFeaturesPlugin.swift ios/App/App/Apple/AppIntents.swift ios/App/App/App.swift ios/App/App/CapacitorView.swift "$W/AiCodedWidgets.swift" "$S/ShareViewController.swift"; do
+            test -s "$f"
+          done
+          for id in "$IOS_BUNDLE_ID" "$IOS_BUNDLE_ID.widgets" "$IOS_BUNDLE_ID.share"; do
+            [ "$(grep -c "PRODUCT_BUNDLE_IDENTIFIER = $id;" "$PBX")" = "2" ]
+          done
+          if grep 'PRODUCT_BUNDLE_IDENTIFIER' "$PBX" | grep -Ev "PRODUCT_BUNDLE_IDENTIFIER = ($IOS_BUNDLE_ID|$IOS_BUNDLE_ID\.widgets|$IOS_BUNDLE_ID\.share);" | grep -q .; then
             echo "::error::Unexpected bundle ID found in the Xcode project."
             exit 1
           fi
+          [ "$(grep -c "DEVELOPMENT_TEAM = $IOS_TEAM_ID;" "$PBX")" = "6" ]
+          [ "$(grep -c 'CODE_SIGN_STYLE = Automatic;' "$PBX")" = "6" ]
+          [ "$(grep -c 'ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;' "$PBX")" = "2" ]
+          if grep -q 'CODE_SIGN_IDENTITY' "$PBX"; then
+            echo "::error::Manual CODE_SIGN_IDENTITY found in the Xcode project."
+            exit 1
+          fi
+          grep -q 'name = AiCodedWidgets;' "$PBX"
+          grep -q 'name = AiCodedShare;' "$PBX"
+          grep -q 'Embed Foundation Extensions' "$PBX"
       - name: Build for iOS Simulator
         run: |
           set -euo pipefail
@@ -73,7 +102,7 @@ jobs:
           xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO build \
-            PRODUCT_BUNDLE_IDENTIFIER="$IOS_BUNDLE_ID" DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
+            DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
             MARKETING_VERSION=1.5.0 CURRENT_PROJECT_VERSION=2001
           APP=build/dd/Build/Products/Debug-iphonesimulator/App.app
           P="$APP/Info.plist"
@@ -89,6 +118,8 @@ jobs:
           /usr/libexec/PlistBuddy -c 'Print :ITSAppUsesNonExemptEncryption' "$P" | grep -Fx false
           /usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$P" | grep -Fx 'AiCoded uses the microphone when you tap the mic to dictate a prompt.'
           /usr/libexec/PlistBuddy -c 'Print :NSSpeechRecognitionUsageDescription' "$P" | grep -Fx 'AiCoded turns speech into text when you use dictation.'
+          /usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$P" | grep -Fx true
+          /usr/libexec/PlistBuddy -c 'Print :NSUserActivityTypes:0' "$P" | grep -Fx uk.co.aicoded.handoff
           test -s "$APP/Assets.car"
           python3 - "$APP/Assets.car" <<'PY'
           import json, subprocess, sys
@@ -98,3 +129,14 @@ jobs:
           assert icons, "No AppIcon in Assets.car"
           print("Assets.car has AppIcon:", len(icons), "entries")
           PY
+          W="$APP/PlugIns/AiCodedWidgets.appex"
+          S="$APP/PlugIns/AiCodedShare.appex"
+          test -x "$W/AiCodedWidgets"
+          test -x "$S/AiCodedShare"
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$W/Info.plist")" = "$IOS_BUNDLE_ID.widgets" ]
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$S/Info.plist")" = "$IOS_BUNDLE_ID.share" ]
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$W/Info.plist")" = "1.5.0" ]
+          [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$S/Info.plist")" = "2001" ]
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$W/Info.plist" | grep -Fx com.apple.widgetkit-extension
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$S/Info.plist" | grep -Fx com.apple.share-services
+          echo "Embedded extensions: AiCodedWidgets and AiCodedShare"
