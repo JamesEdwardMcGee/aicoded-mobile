@@ -99,11 +99,24 @@ jobs:
         run: |
           set -euo pipefail
           cd ios/App
-          xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
+          LOG="$RUNNER_TEMP/xcodebuild.log"
+          if ! xcodebuild -project App.xcodeproj -scheme App -configuration Debug \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build/dd \
             CODE_SIGNING_ALLOWED=NO build \
             DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
-            MARKETING_VERSION=1.5.0 CURRENT_PROJECT_VERSION=2001
+            MARKETING_VERSION=1.5.0 CURRENT_PROJECT_VERSION=2001 2>&1 | tee "$LOG"; then
+            python3 - "$LOG" <<'PY'
+          import re, sys
+          lines = open(sys.argv[1], errors="replace").read().splitlines()
+          pick = [l for l in lines if re.search(r"error:|xcodebuild:|could not|failed|scheme", l, re.I)]
+          if not pick:
+              pick = lines[-30:]
+          msg = " | ".join(pick[:25])[:6000]
+          msg = msg.replace("%", "%25").replace("\r", "").replace("\n", "%0A")
+          print(f"::error title=xcodebuild failure::{msg}")
+          PY
+            exit 1
+          fi
           APP=build/dd/Build/Products/Debug-iphonesimulator/App.app
           P="$APP/Info.plist"
           test -f "$P"
