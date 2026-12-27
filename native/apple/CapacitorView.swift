@@ -15,6 +15,8 @@ public struct CapacitorView: UIViewControllerRepresentable {
 final class AiCodedBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
-        bridge?.registerPluginType(AppleFeaturesPlugin.self)
+        // registerPluginInstance works when Capacitor auto-registers the bundled
+        // npm plugins (registerPluginType returns early in that mode).
+        bridge?.registerPluginInstance(AppleFeaturesPlugin())
     }
 }

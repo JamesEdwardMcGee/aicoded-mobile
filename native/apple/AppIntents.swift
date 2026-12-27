@@ -81,7 +81,6 @@ struct AiCodedShortcuts: AppShortcutsProvider {
             intent: AskAiCodedIntent(),
             phrases: [
                 "Ask \(.applicationName)",
-                "Ask \(.applicationName) \(\.$prompt)",
                 "Ask \(.applicationName) a question",
             ],
             shortTitle: "Ask AiCoded",
