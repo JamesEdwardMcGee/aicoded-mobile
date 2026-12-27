@@ -243,7 +243,7 @@ struct LargeWidgetView: View {
                     Text("Start your first chat")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.primary)
-                    Text("Tap New chat or ask Siri: “Ask AiCoded to build a tip calculator.”")
+                    Text("Tap New chat or ask Siri: “Hey Siri, ask AiCoded”.")
                         .font(.system(size: 11.5))
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
