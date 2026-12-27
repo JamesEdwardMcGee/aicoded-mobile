@@ -1,0 +1,50 @@
+name: Update Apple copy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: apple-features
+          fetch-depth: 0
+      - name: Update copy
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          edits = {
+              'README.md': [
+                  ('(for example \u201cAsk AiCoded to build a tip calculator\u201d, \u201cNew chat in AiCoded\u201d, \u201cOpen AiCoded Library\u201d, \u201cCheck AiCoded usage\u201d)',
+                   '(for example \u201cAsk AiCoded\u201d then answer Siri\u2019s prompt, \u201cNew chat in AiCoded\u201d, \u201cOpen AiCoded Library\u201d, \u201cCheck AiCoded usage\u201d)'),
+              ],
+              'docs/APP_REVIEW.md': [
+                  ('Ask Siri or use the Shortcuts app: "Ask AiCoded to build a tip calculator", "New chat in AiCoded", "Open AiCoded Library" or "Check AiCoded usage".',
+                   'Say to Siri: "Hey Siri, ask AiCoded" and give a prompt when Siri asks, or use "New chat in AiCoded", "Open AiCoded Library" and "Check AiCoded usage". You can also use the Shortcuts app.'),
+              ],
+              'store/APP_STORE_FIELDS.md': [
+                  ('try a Siri phrase ("Ask AiCoded to build a tip calculator")',
+                   'say "Hey Siri, ask AiCoded" and give a prompt when Siri asks'),
+              ],
+              'native/apple/AiCodedWidgets.swift': [
+                  ('Text("Tap New chat or ask Siri: \u201cAsk AiCoded to build a tip calculator.\u201d")',
+                   'Text("Tap New chat or ask Siri: \u201cHey Siri, ask AiCoded\u201d.")'),
+              ],
+          }
+          for path, pairs in edits.items():
+              text = open(path, encoding='utf-8').read()
+              for old, new in pairs:
+                  assert old in text, (path, old)
+                  text = text.replace(old, new)
+              open(path, 'w', encoding='utf-8').write(text)
+          PY
+          git config user.name "AiCoded Release"
+          git config user.email "actions@users.noreply.github.com"
+          git add README.md docs/APP_REVIEW.md store/APP_STORE_FIELDS.md native/apple/AiCodedWidgets.swift
+          git commit -m "Update Siri shortcut copy"
+          git push origin HEAD:apple-features
