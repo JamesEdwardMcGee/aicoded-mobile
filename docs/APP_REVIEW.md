@@ -12,13 +12,18 @@ The account exists, the email is confirmed, sign-in works, and an agent is confi
 
 Suggested **Review Notes**:
 
-> AiCoded is a free AI coding and app-building assistant. Sign in with the demo account above. The app loads the owner's own service at https://aicoded.co.uk in a native iOS shell: the same account, data and features as the website, plus native icon, splash screen, safe areas, status bar, deep links and dictation permissions.
+> AiCoded is a free AI coding and app-building assistant. Sign in with the demo account above. The app loads the owner's own service at https://aicoded.co.uk in a native iOS shell: the same account, data and features as the website, plus native Apple features: Siri and App Shortcuts, widgets, Live Activities and Dynamic Island, Control Center controls, a Share Sheet extension, Handoff, Spotlight, local reminder alerts, haptics and Universal Links.
 >
 > What to try:
-> 1. Tap **New chat**, type "Build a tip calculator as a web app", and send. The agent replies and shows a live preview. Open the preview, then find the project in **Library**.
-> 2. Open **Settings → Account** to see profile settings. Account deletion is at **Settings → Account → Delete account** (type `DELETE`). Please do not delete the demo account; deletion was verified with a throwaway account and works the same way on any account.
-> 3. Optional: create a free account with your own email to test account deletion end to end.
-> 4. Any external web link opens in the system browser (Safari), not inside the app.
+> 1. Tap **New chat**, type "Build a tip calculator as a web app", and send. The agent replies and shows a live preview; a Live Activity with the reply progress appears on the Lock Screen and in the Dynamic Island. Open the preview, then find the project in **Library**.
+> 2. Open **Settings → Apple features** to see the available features and steps. Turn on **Reminder alerts** there if you want local reminder notifications (optional).
+> 3. Add the **AiCoded** widget from the Home Screen, Lock Screen or StandBy widget gallery. It shows recent chat titles, today's usage and quick links.
+> 4. Ask Siri or use the Shortcuts app: "Ask AiCoded to build a tip calculator", "New chat in AiCoded", "Open AiCoded Library" or "Check AiCoded usage". On iOS 18 you can also add the New Chat and Ask AiCoded Control Center controls.
+> 5. Share text or a link from Safari or Notes to **AiCoded** using the Share Sheet, edit it and tap **Ask AiCoded** to open a new chat with that text.
+> 6. Search Spotlight for an AiCoded chat title to open it; open `https://aicoded.co.uk/library` or an `aicoded://` link to test Universal Links and deep links. With another Apple device signed into the same Apple Account and Handoff enabled, continue the open chat from the Dock or App Switcher.
+> 7. Open **Settings → Account** to see profile settings. Account deletion is at **Settings → Account → Delete account** (type `DELETE`). Please do not delete the demo account; deletion was verified with a throwaway account and works the same way on any account.
+> 8. Optional: create a free account with your own email to test account deletion end to end.
+> 9. Any other external web link opens in the system browser (Safari), not inside the app.
 >
 > Free messages are provided through free AI models; users may also add their own API keys. AI output can be wrong or unsuitable; users can report content or problems to jamesmcgee668@gmail.com. There is no user-to-user chat or social feed. No payment, purchase or subscription is required.
 
@@ -36,15 +41,23 @@ AiCoded is a free AI coding and app-building assistant for iPhone and iPad. It i
 
 Native iOS integration (for guideline 4.2 questions):
 
-- Home-screen app with the new AiCoded icon (1024×1024, no alpha) and native splash screen.
-- Safe-area layout, status bar that follows the website theme, and native splash hiding after load.
-- External http(s) links open in the system browser (Safari), not in an in-app browser.
-- `aicoded://` deep links open the matching screen (for example `aicoded://library`) via `@capacitor/app`.
+- Home-screen app with the new AiCoded icon (1024×1024, no alpha), native splash screen, safe-area layout and status bar that follows the website theme. Minimum iOS version is 17.0.
+- **Siri, Shortcuts and the Action Button**: App Intents and App Shortcuts for Ask AiCoded (with a prompt), New Chat, Open Library, Open Applets and Check Daily Usage. Siri opens the app and hands the prompt or action to the website through the app group.
+- **Widgets**: WidgetKit Small, Medium and Large Home Screen widgets, Lock Screen inline/rectangular/circular widgets and StandBy. They show up to 12 recent chat titles, today's request and token counts, upcoming reminder titles and quick links.
+- **Live Activities and Dynamic Island**: ActivityKit shows the active chat title, model, reply status and short detail while a reply streams, then ends with a final state.
+- **Control Center controls (iOS 18+)**: New Chat and Ask AiCoded controls.
+- **Share Sheet extension**: share text or a link from Safari, Notes or other apps, edit it, and open it in a new AiCoded chat.
+- **Handoff**: `NSUserActivity` type `uk.co.aicoded.handoff` with the open chat URL continues the chat on another Apple device signed into the same Apple Account.
+- **Spotlight**: up to 12 recent chat titles are indexed with CoreSpotlight; tapping a result opens that chat.
+- **Local reminder alerts**: optional `UNUserNotificationCenter` notifications for up to 20 upcoming reminders, enabled only by the user in Settings → Apple features. No reminder alert is scheduled before permission is granted.
+- **Haptics**: light impact when starting a chat; success/error feedback when a reply finishes.
+- **Universal Links and deep links**: `https://aicoded.co.uk/chat/*`, `/library` and `/applets` open in the app via Associated Domains and the site's `apple-app-site-association`; `aicoded://new`, `aicoded://ask?q=`, `aicoded://chat/<id>`, `aicoded://library`, `aicoded://applets`, `aicoded://share` and `aicoded://settings/apple` also work. Other external http(s) links open in the system browser (Safari), not in an in-app browser.
 - Microphone and speech recognition are used only when the user chooses dictation.
-- Plugins: `@capacitor/core`, `@capacitor/ios`, `@capacitor/app`, `@capacitor/splash-screen`, `@capacitor/status-bar`. The unused in-app browser plugin was removed.
+- Plugins: `@capacitor/core`, `@capacitor/ios`, `@capacitor/app`, `@capacitor/splash-screen`, `@capacitor/status-bar`, plus the app's own `AppleFeaturesPlugin` (widgets, Live Activities, Spotlight, Handoff, notification permission/scheduling, haptics and pending Siri/Share requests). The unused in-app browser plugin was removed.
 - Cross-device sync through the user's AiCoded account.
+- Privacy: the app group stores only chat titles (first 12), active chat id/title, today's request and token counts, reminder titles and due times, and any pending Siri prompt or shared text until the app consumes it. Chat messages, API keys and account tokens are not stored in the app group, widgets or Spotlight index.
 
-The app is not a generic website wrapper or browser: it is the owner's own service in a native shell with native lifecycle handling, deep links, dictation permissions, icon, splash and sync. If the reviewer raises guideline 4.2, explain this and point to the native features above.
+The app is not a generic website wrapper or browser: it is the owner's own service in a native shell with native lifecycle handling, Siri and App Intents, widgets, Live Activities, Control Center, Share Sheet, Handoff, Spotlight, local notifications, haptics, Universal Links, dictation permissions, icon, splash and sync. If the reviewer raises guideline 4.2, explain this and point to the native features above.
 
 ## App privacy answers (App Store Connect)
 
@@ -82,7 +95,7 @@ Not legal advice: answer the questionnaire truthfully for the current app conten
 
 ## Export compliance and signing
 
-`Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false`. The app only uses standard HTTPS/TLS. No special capability or entitlement is enabled. The TestFlight workflow archives unsigned and uses automatic distribution signing at export with team `UW9RHA37FH` and bundle ID `com.jamesmcgee.vela`.
+`Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false`. The app only uses standard HTTPS/TLS. `Info.plist` also sets `NSSupportsLiveActivities = true` and `NSUserActivityTypes = [uk.co.aicoded.handoff]`. Entitlements: the app (`com.jamesmcgee.vela`) has App Group `group.com.jamesmcgee.vela` and Associated Domains `applinks:aicoded.co.uk`; the widget (`com.jamesmcgee.vela.widgets`) and Share Sheet (`com.jamesmcgee.vela.share`) extensions each have the same App Group. Microphone and speech recognition use only their usage strings; notification permission is requested in the app. No other capabilities are used. The TestFlight workflow archives unsigned and uses automatic distribution signing at export with team `UW9RHA37FH` and bundle IDs `com.jamesmcgee.vela`, `com.jamesmcgee.vela.widgets` and `com.jamesmcgee.vela.share`.
 
 ## AI content and moderation
 
