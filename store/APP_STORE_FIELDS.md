@@ -1,6 +1,6 @@
 # App Store Connect field sheet (AiCoded 1.5.0)
 
-The App Store Connect side is already filled: version page **1.5.0**, TestFlight test information, App Privacy and age rating. Run the workflow with marketing version **1.5.0**; the next run is workflow run **5**, so it gets build **2005** (the workflow run log shows the exact number; a re-run of the same run gets a higher unique number). Attach that build to the existing **1.5.0** version page. Replace `200N` below with the real build number.
+The App Store Connect side is already filled: version page **1.5.0**, TestFlight test information, App Privacy and age rating. Run the workflow with marketing version **1.5.0**; the build number is `200` + the workflow run number (the workflow run log shows the exact number; a re-run of the same run gets a higher unique number). Attach that build to the existing **1.5.0** version page. Replace `200N` below with the real build number.
 
 ## A. Version page (1.5.0, already filled)
 
@@ -10,13 +10,13 @@ The App Store Connect side is already filled: version page **1.5.0**, TestFlight
 - **Support URL:** https://aicoded.co.uk/trust?tab=faq
 - **Marketing URL:** https://aicoded.co.uk
 - **Copyright:** 2026 JEMA Software Ltd (use 2026 James McGee only if you own the copyright personally; listing.md said 2026 AiCoded, which is not a legal owner).
-- **What to Test:** AiCoded 1.5.0 (build 200N — match the build shown in TestFlight). Test: 1) sign in with the demo account and send "Build a simple to-do list app with HTML and CSS", open the preview and Library; 2) open Applets and try a published applet; 3) sidebar → Cloud agents → start a short task and approve any action; 4) tap the mic and try dictation; 5) Settings → Account → Delete account (use a new test account). Send feedback to jamesmcgee668@gmail.com with device model and iOS version.
+- **What to Test:** AiCoded 1.5.0 (build 200N — match the build shown in TestFlight). Test: 1) sign in with the demo account and send "Build a simple to-do list app with HTML and CSS", open the preview and Library; 2) open Applets and try a published applet; 3) sidebar → Cloud agents → start a short task and approve any action; 4) tap the mic and try dictation; 5) Settings → Apple features: say "Hey Siri, ask AiCoded" and give a prompt when Siri asks, add an AiCoded widget, check the Live Activity/Dynamic Island while a reply streams, share text from Safari to AiCoded, search Spotlight for a chat and turn on reminder alerts; 6) Settings → Account → Delete account (use a new test account). Send feedback to jamesmcgee668@gmail.com with device model and iOS version.
 
 ## B. App Review Information
 
 - **Sign-in required:** Yes.
 - **Demo email:** appreview@aicoded.co.uk (do not put the password in the repo or chat; type the password from the private file `appstore-demo-account.txt`). Account exists and was tested on 2026-12-26. Keep it active.
-- **Review notes:** Paste the notes in `docs/APP_REVIEW.md`.
+- **Review notes:** Paste the notes in `docs/APP_REVIEW.md` (includes steps for Siri, widgets, Live Activities, Share Sheet, Handoff, Spotlight, reminders and Universal Links).
 - **Contact:** James McGee, your phone number (include country code, reachable during review), jamesmcgee668@gmail.com — fine.
 
 ## C. TestFlight → Test Information

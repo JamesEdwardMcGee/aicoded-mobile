@@ -2,22 +2,47 @@
 
 Capacitor shell for the AiCoded iOS and Android apps. It loads the live website **https://aicoded.co.uk** so app updates ship with the website. Accounts, chats, library, applets and sync are the same as the website.
 
+The iOS app also has native Apple features: Siri and App Shortcuts, Home Screen / Lock Screen / StandBy widgets, Live Activities and Dynamic Island, Control Center controls, a Share Sheet extension, Handoff, Spotlight search, local reminder notifications, haptics and Universal Links.
+
 ## IDs and signing
 
 | Item | Value | Where it is set |
 | --- | --- | --- |
-| iOS bundle ID (existing App Store Connect record 6811132796, SKU `vela-ios`) | `com.jamesmcgee.vela` | `appId` in `capacitor.config.json`, `IOS_BUNDLE_ID` in both workflows, and `scripts/patch-ios.mjs` (Xcode project + `Info.plist`) |
+| iOS app bundle ID (existing App Store Connect record 6811132796, SKU `vela-ios`) | `com.jamesmcgee.vela` | `appId` in `capacitor.config.json`, `IOS_BUNDLE_ID` in both workflows, and `scripts/patch-ios.mjs` (Xcode project + `Info.plist`) |
+| Widget extension bundle ID | `com.jamesmcgee.vela.widgets` | `scripts/patch-ios.mjs` |
+| Share Sheet extension bundle ID | `com.jamesmcgee.vela.share` | `scripts/patch-ios.mjs` |
+| App Group (all three targets) | `group.com.jamesmcgee.vela` | Entitlements written by `scripts/patch-ios.mjs` |
+| Associated Domains (app target) | `applinks:aicoded.co.uk` | `App/App.entitlements` written by `scripts/patch-ios.mjs` |
 | Android application ID | `com.jamesmcgee.vela` | Same `appId` in `capacitor.config.json` (Capacitor uses one app ID) |
 | Apple Team ID | `UW9RHA37FH` | `IOS_TEAM_ID` in both workflows and `DEVELOPMENT_TEAM` in the Xcode project |
+| Minimum iOS version | 17.0 | `IPHONEOS_DEPLOYMENT_TARGET` in the Xcode project (Control Center controls need iOS 18) |
 
-Signing is automatic (`CODE_SIGN_STYLE = Automatic`). The TestFlight workflow archives unsigned, then signs and uploads at export with the App Store Connect API key and `-allowProvisioningUpdates`; Xcode creates or reuses the distribution certificate and App Store profile at export, so no manual profile or registered device is needed. The current app needs no extra capability or entitlement.
+Signing is automatic (`CODE_SIGN_STYLE = Automatic`, no manual `CODE_SIGN_IDENTITY`). The TestFlight workflow archives unsigned, then signs and uploads at export with the App Store Connect API key and `-allowProvisioningUpdates`; Xcode creates or reuses the distribution certificate and App Store profiles for the app and both extensions. The app group and associated-domains capabilities are in the entitlements files, so Xcode enables them on the App IDs during automatic signing. If the Apple Developer portal does not yet have the App Group `group.com.jamesmcgee.vela`, create it under Identifiers → App Groups (or let Xcode register it with the Admin API key), then rerun. See `docs/TESTFLIGHT.md`.
+
+## Apple features
+
+Native code lives in `native/apple/` and is copied into the generated Xcode project by `scripts/patch-ios.mjs` after `npx cap sync ios`. `ios/` is generated on every CI run and is not committed. The website side is in the main website repo (`src/lib/apple.ts`, `src/lib/deeplink.ts`, `src/agent/AppleSection.tsx`, `src/agent/AgentApp.tsx`); in a browser those calls are safe no-ops.
+
+- **Siri, Shortcuts and the Action Button** — App Intents in `AppIntents.swift`: “Ask AiCoded” (with a spoken or typed prompt), New Chat, Open Library, Open Applets and Check Daily Usage. Phrases are registered in `AiCodedShortcuts` (for example “Ask AiCoded” then answer Siri’s prompt, “New chat in AiCoded”, “Open AiCoded Library”, “Check AiCoded usage”). The app opens and the website consumes the pending request from the app group, so it uses the same account, models and history as the app. The prompt is sent once and cleared.
+- **Widgets** — `AiCodedWidgets.swift` (WidgetKit): Small, Medium and Large Home Screen widgets, Lock Screen inline/rectangular/circular widgets and StandBy. They show recent chat titles, today’s request and token counts, upcoming reminder titles and quick links (`aicoded://new`, `aicoded://library`, `aicoded://applets`, `aicoded://chat/<id>`).
+- **Live Activities and Dynamic Island** — shown while a reply streams, with the chat title, model name, status and short detail text. Ended with a short final state when the reply stops. `NSSupportsLiveActivities` is set in the app and widget property lists.
+- **Control Center controls (iOS 18+)** — New Chat and Ask AiCoded controls open the app with the same pending action mechanism.
+- **Share Sheet** — `AiCodedShare/ShareViewController.swift`: share text or a link from Safari, Notes or any app; edit it and tap Ask AiCoded to open a new chat with the text in the composer.
+- **Handoff** — `NSUserActivity` type `uk.co.aicoded.handoff` with the open chat’s `https://aicoded.co.uk/chat/<id>` URL. Handoff on another Apple device signed into the same Apple Account opens that chat in the AiCoded app (or the website).
+- **Spotlight** — the app indexes up to 12 recent chat titles with CoreSpotlight; tapping a result opens `aicoded://chat/<id>`.
+- **Local reminder alerts** — when the user turns on reminder alerts in Settings → Apple features, up to 20 upcoming reminders are scheduled as local `UNUserNotificationCenter` notifications. No reminder alerts are scheduled until permission is granted.
+- **Universal Links** — `https://aicoded.co.uk/chat/*`, `/library` and `/applets` open the app via the Associated Domains entitlement and the website's `/.well-known/apple-app-site-association` (`UW9RHA37FH.com.jamesmcgee.vela`). Other http(s) links open in the phone browser.
+- **Haptics** — light impact on starting a chat and success/error feedback when a reply finishes.
+
+Privacy: the app group stores only chat titles (first 12), active chat id/title, today’s request and token counts, reminder titles and due times, and any pending Siri prompt or shared text until the app consumes it. Chat messages, API keys and account tokens never go into the app group, widgets or Spotlight index.
 
 ## URLs and links
 
 - App URL: `https://aicoded.co.uk`
 - `allowNavigation`: `aicoded.co.uk`, `*.aicoded.co.uk` only. Other http(s) links open in the phone browser (Safari / Chrome), not in an in-app browser.
-- Deep links: `aicoded://` (for example `aicoded://library`) with `CFBundleURLName` = `com.jamesmcgee.vela` on iOS.
-- iOS universal links are not enabled. Android https app links need `/.well-known/assetlinks.json` on the site.
+- App deep links: `aicoded://` with `CFBundleURLName` = `com.jamesmcgee.vela`. Routes: `aicoded://new`, `aicoded://ask?q=...`, `aicoded://chat/<id>`, `aicoded://library`, `aicoded://applets`, `aicoded://share`, `aicoded://settings/apple`. The website also accepts `?prompt=`, `?new=1` and `/settings/apple` for widget, Siri and notification links.
+- Universal Links: `https://aicoded.co.uk/.well-known/apple-app-site-association` (JSON, no redirects) lists `UW9RHA37FH.com.jamesmcgee.vela` for `/chat/*`, `/library` and `/applets`.
+- Android https app links need `/.well-known/assetlinks.json` on the site.
 - No URL or asset in this repo points to Vela or any host other than `aicoded.co.uk`.
 
 ## App icon
@@ -28,27 +53,29 @@ The app icon is the new AiCoded orb: white square (`#ffffff`), dark circle (`#18
 - `node scripts/make-assets.mjs` checks the PNG (format, size, no alpha) and copies it to `assets/icon-only.png`, plus splash and Android foreground images.
 - `npx @capacitor/assets generate --ios` produces `ios/App/App/Assets.xcassets/AppIcon.appiconset/AppIcon-512@2x.png` (1024×1024, no alpha). The workflows check the `AppIcon.appiconset` files and the compiled `AppIcon` in the built `Assets.car`.
 
-## Permissions and export compliance
+## Permissions, entitlements and export compliance
 
-Only microphone and speech recognition are declared for dictation:
+Only microphone and speech recognition usage strings are declared for dictation:
 
 - `NSMicrophoneUsageDescription`: "AiCoded uses the microphone when you tap the mic to dictate a prompt."
 - `NSSpeechRecognitionUsageDescription`: "AiCoded turns speech into text when you use dictation."
 
-Bluetooth, Health, camera, location, contacts, photos, motion, local network, Face ID and tracking permission keys are removed. `Info.plist` sets `ITSAppUsesNonExemptEncryption = false` (HTTPS/TLS only).
+Bluetooth, Health, camera, location, contacts, photos, motion, local network, Face ID, reminders, calendars, HomeKit, Apple Music and tracking permission keys are removed. Local reminder notifications use `UNUserNotificationCenter` and ask for notification permission in Settings → Apple features; they need no usage string. `Info.plist` sets `ITSAppUsesNonExemptEncryption = false` (HTTPS/TLS only), `NSSupportsLiveActivities = true` and `NSUserActivityTypes = [uk.co.aicoded.handoff]`. Entitlements files add the App Group to the app, widgets and Share Sheet, and Associated Domains to the app.
 
 ## Scripts
 
 - `npm run add:ios` / `npm run add:android` — generate the native project (folders are ignored by git).
 - `npm run assets:source` — run `scripts/make-assets.mjs`.
 - `npm run assets` — make assets and run `@capacitor/assets generate`.
-- `npm run patch:ios` — patch `Info.plist` and the Xcode project (`IOS_BUNDLE_ID`, `APPLE_TEAM_ID`; defaults `com.jamesmcgee.vela` and `UW9RHA37FH`).
+- `npm run patch:ios` — patch `Info.plist`, write entitlements, copy `native/apple/` Swift sources and add the widget and Share Sheet targets to the Xcode project (`IOS_BUNDLE_ID`, `APPLE_TEAM_ID`/`IOS_TEAM_ID`; defaults `com.jamesmcgee.vela` and `UW9RHA37FH`). Run after `npx cap sync ios`.
 - `npm run patch:android` — Android permissions and deep links.
 - `npm run sync` — `npx cap sync`.
 
+The iOS workflows run `npx cap add ios` → assets → `npx cap sync ios` → `node scripts/patch-ios.mjs` → checks → build/archive. Do not run `cap sync ios` after `patch-ios.mjs` without running the patch again if Capacitor updates native files.
+
 ## TestFlight
 
-Follow `docs/TESTFLIGHT.md`. In short: the four Apple secrets (`APPLE_TEAM_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_KEY`) are already set. Run **Actions → Build and upload to TestFlight → Run workflow** on `main` with marketing version **`1.5.0`**. The build number is `200` + the workflow run number. The next run is workflow run **5**, so it uses build **`2005`** (runs 1–4 were earlier failed runs); read the preflight log for the exact number. A re-run of the same workflow run gets a higher unique number. The `1.5.0` version page is already filled in App Store Connect; attach the build to it when you submit. Do not create a new app record.
+Follow `docs/TESTFLIGHT.md`. In short: the four Apple secrets (`APPLE_TEAM_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_KEY`) are already set. Run **Actions → Build and upload to TestFlight → Run workflow** on `main` with marketing version **`1.5.0`**. The build number is `200` + the workflow run number; read the preflight log line `AiCoded version 1.5.0, build ...` for the exact number. A re-run of the same workflow run gets a higher unique number. The `1.5.0` version page is already filled in App Store Connect; attach the new build to it when you submit. Do not create a new app record.
 
 No secrets, keys, cookies or passwords are stored in this repository. TestFlight secrets live in GitHub Actions secrets. The demo account password is kept outside the repo.
 
