@@ -507,7 +507,6 @@ ${sources.map(([bKey, , name]) => `\t\t\t\t${uid(`build:${bKey}`)} /* ${name} in
         PRODUCT_BUNDLE_IDENTIFIER: bundleId,
         PRODUCT_NAME: '"$(TARGET_NAME)"',
         SKIP_INSTALL: 'YES',
-        SWIFT_ACTIVE_COMPILATION_CONDITIONS: '',
         SWIFT_EMIT_LOC_STRINGS: 'NO',
         SWIFT_VERSION: '5.0',
         TARGETED_DEVICE_FAMILY: '"1,2"',
@@ -606,7 +605,7 @@ ${Object.entries(settings[config])
   )
   pbx = pbx.replace(appTargetBlock, newAppTargetBlock)
   // Add new build files to the App target's existing Sources phase.
-  const appSourceRe = new RegExp(`(${appSourcesPhaseId} /\\* Sources \\*/ = \\{[\\s\\S]*?files = \\()([\\s\\S]*?)(\\n\\t\\t\\t\\\);)`)
+  const appSourceRe = new RegExp(`(${appSourcesPhaseId} /\\* Sources \\*/ = \\{[\\s\\S]*?files = \\()([\\s\\S]*?)(\\n\\t\\t\\t\\);)`)
   const appSourceFiles = appSources.map(([bKey, , name]) => `\n\t\t\t\t${uid(`build:${bKey}`)} /* ${name} in Sources */,`).join('')
   if (!appSourceRe.test(pbx)) throw new Error('App Sources phase not found for new files')
   pbx = pbx.replace(appSourceRe, `$1$2${appSourceFiles}$3`)
