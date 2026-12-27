@@ -10,7 +10,7 @@ Capacitor shell for the AiCoded iOS and Android apps. It loads the live website 
 | Android application ID | `com.jamesmcgee.vela` | Same `appId` in `capacitor.config.json` (Capacitor uses one app ID) |
 | Apple Team ID | `UW9RHA37FH` | `IOS_TEAM_ID` in both workflows and `DEVELOPMENT_TEAM` in the Xcode project |
 
-Signing is automatic (`CODE_SIGN_STYLE = Automatic`). The TestFlight workflow uses the App Store Connect API key with `-allowProvisioningUpdates`; no manual profile is needed. The current app needs no extra capability or entitlement.
+Signing is automatic (`CODE_SIGN_STYLE = Automatic`). The TestFlight workflow archives unsigned, then signs and uploads at export with the App Store Connect API key and `-allowProvisioningUpdates`; Xcode creates or reuses the distribution certificate and App Store profile at export, so no manual profile or registered device is needed. The current app needs no extra capability or entitlement.
 
 ## URLs and links
 
@@ -48,7 +48,7 @@ Bluetooth, Health, camera, location, contacts, photos, motion, local network, Fa
 
 ## TestFlight
 
-Follow `docs/TESTFLIGHT.md`. In short: the four Apple secrets (`APPLE_TEAM_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_KEY`) are already set. Run **Actions → Build and upload to TestFlight → Run workflow** on `main` with marketing version **`1.5.0`**. The first run gets build **`2001`** (`200` + the workflow run number; read the preflight log for the exact number). A re-run of the same workflow run gets a higher unique number. The `1.5.0` version page is already filled in App Store Connect; attach the build to it when you submit. Do not create a new app record.
+Follow `docs/TESTFLIGHT.md`. In short: the four Apple secrets (`APPLE_TEAM_ID`, `APP_STORE_CONNECT_ISSUER_ID`, `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_KEY`) are already set. Run **Actions → Build and upload to TestFlight → Run workflow** on `main` with marketing version **`1.5.0`**. The build number is `200` + the workflow run number. The next run is workflow run **5**, so it uses build **`2005`** (runs 1–4 were earlier failed runs); read the preflight log for the exact number. A re-run of the same workflow run gets a higher unique number. The `1.5.0` version page is already filled in App Store Connect; attach the build to it when you submit. Do not create a new app record.
 
 No secrets, keys, cookies or passwords are stored in this repository. TestFlight secrets live in GitHub Actions secrets. The demo account password is kept outside the repo.
 

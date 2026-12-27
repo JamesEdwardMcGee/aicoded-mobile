@@ -1,6 +1,6 @@
 # App Store Connect field sheet (AiCoded 1.5.0)
 
-The App Store Connect side is already filled: version page **1.5.0**, TestFlight test information, App Privacy and age rating. Run the workflow with marketing version **1.5.0**; the first run gets build **2001** (the workflow run log shows the exact number; a re-run of the same run gets a higher unique number). Attach that build to the existing **1.5.0** version page. Replace `200N` below with the real build number.
+The App Store Connect side is already filled: version page **1.5.0**, TestFlight test information, App Privacy and age rating. Run the workflow with marketing version **1.5.0**; the next run is workflow run **5**, so it gets build **2005** (the workflow run log shows the exact number; a re-run of the same run gets a higher unique number). Attach that build to the existing **1.5.0** version page. Replace `200N` below with the real build number.
 
 ## A. Version page (1.5.0, already filled)
 

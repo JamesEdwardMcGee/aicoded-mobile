@@ -74,6 +74,9 @@ const idRe = /^([ \t]*)PRODUCT_BUNDLE_IDENTIFIER = (?:"[^"]*"|[^;]+);$/gm
 const count = (pbx.match(idRe) || []).length
 if (!count) { console.error('No PRODUCT_BUNDLE_IDENTIFIER in project.pbxproj'); process.exit(1) }
 pbx = pbx.replace(/^[ \t]*DEVELOPMENT_TEAM = [^;]*;\r?\n/gm, '')
+// Drop the template's manual development identity so signing stays automatic
+// and distribution signing can happen at export.
+pbx = pbx.replace(/^[ \t]*CODE_SIGN_IDENTITY = [^;]*;\r?\n/gm, '')
 pbx = pbx.replace(idRe, (m, indent) => `${indent}PRODUCT_BUNDLE_IDENTIFIER = ${ID};`)
 if (/^[ \t]*CODE_SIGN_STYLE = /m.test(pbx)) {
   pbx = pbx.replace(/^([ \t]*)CODE_SIGN_STYLE = [^;]*;$/gm, '$1CODE_SIGN_STYLE = Automatic;')
@@ -111,6 +114,7 @@ if (otherIds.length) { console.error(`Unexpected PRODUCT_BUNDLE_IDENTIFIER value
 if ((pbx.match(new RegExp(`PRODUCT_BUNDLE_IDENTIFIER = ${ID.replace(/\./g, '\\.')};`, 'g')) || []).length !== count) { console.error('pbxproj bundle ID count mismatch'); process.exit(1) }
 if ((pbx.match(new RegExp(`DEVELOPMENT_TEAM = ${TEAM};`, 'g')) || []).length !== count) { console.error('pbxproj DEVELOPMENT_TEAM count mismatch'); process.exit(1) }
 if ((pbx.match(/CODE_SIGN_STYLE = Automatic;/g) || []).length !== count) { console.error('pbxproj CODE_SIGN_STYLE is not Automatic in every target config'); process.exit(1) }
+if (/^[ \t]*CODE_SIGN_IDENTITY = /m.test(pbx)) { console.error('pbxproj still sets a manual CODE_SIGN_IDENTITY'); process.exit(1) }
 if ((pbx.match(/ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;/g) || []).length !== count) { console.error('pbxproj AppIcon setting missing'); process.exit(1) }
 if (/\bVela\b/.test(pbx.replace(/com\.jamesmcgee\.vela/g, ''))) { console.error('pbxproj still says Vela'); process.exit(1) }
 

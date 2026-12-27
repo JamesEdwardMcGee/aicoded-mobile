@@ -82,7 +82,7 @@ Not legal advice: answer the questionnaire truthfully for the current app conten
 
 ## Export compliance and signing
 
-`Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false`. The app only uses standard HTTPS/TLS. No special capability or entitlement is enabled; automatic signing uses team `UW9RHA37FH` with bundle ID `com.jamesmcgee.vela`.
+`Info.plist` sets `ITSAppUsesNonExemptEncryption` to `false`. The app only uses standard HTTPS/TLS. No special capability or entitlement is enabled. The TestFlight workflow archives unsigned and uses automatic distribution signing at export with team `UW9RHA37FH` and bundle ID `com.jamesmcgee.vela`.
 
 ## AI content and moderation
 

@@ -39,7 +39,8 @@ The workflow checks that all four secrets exist and that `APPLE_TEAM_ID` is `UW9
 
 Build number:
 
-- Normal run: **`200` + the workflow run number** (first run → **`2001`**, second run → `2002`, and so on). It is a plain integer above 12.
+- Normal run: **`200` + the workflow run number** (run 1 → `2001`, run 2 → `2002`, and so on). It is a plain integer above 12.
+- This workflow already has four failed runs (runs 1–4, from earlier commits). The next run is run **5**, so it uses build **`2005`**.
 - Re-run of the same workflow run: the run number stays the same but the run attempt rises, so the workflow uses `200` + (`run number` + `100000 × (attempt − 1)`) (first run, second attempt → `200100001`). This prevents a duplicate build number.
 - Always read the build number from the run log line `AiCoded version 1.5.0, build ...`.
 
@@ -48,9 +49,9 @@ What the workflow does:
 - Generates the Xcode project, checks the committed `resources/icon.png`, and runs `npx @capacitor/assets generate --ios`. It verifies `AppIcon.appiconset/Contents.json` lists `AppIcon-512@2x.png` at 1024×1024, checks that file is 1024×1024 with no alpha, and checks the Xcode project uses `ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`.
 - Patches `Info.plist` and the Xcode project: bundle ID `com.jamesmcgee.vela`, `DEVELOPMENT_TEAM = UW9RHA37FH`, `CODE_SIGN_STYLE = Automatic`, `CFBundleURLName` = `com.jamesmcgee.vela`, URL scheme `aicoded`, `ITSAppUsesNonExemptEncryption = false`, microphone and speech recognition texts, display name AiCoded, and no unused permission keys.
 - Writes the `.p8` key from the secret to a private temporary file and validates it as a PEM private key.
-- Archives with automatic signing using `-allowProvisioningUpdates` and the App Store Connect API key flags.
+- Archives the app unsigned (`CODE_SIGNING_ALLOWED=NO`) for `generic/platform=iOS`, so the archive step needs no development certificate, development profile or registered device.
 - Checks the archived `.app`: bundle ID `com.jamesmcgee.vela`, marketing version, build number, and a compiled `AppIcon` inside `Assets.car`.
-- Exports with `ExportOptions.plist` (`method=app-store-connect`, `destination=upload`, `signingStyle=automatic`, `teamID=UW9RHA37FH`, `manageAppVersionAndBuildNumber=false`) and uploads to App Store Connect.
+- Signs and exports with `xcodebuild -exportArchive` using `ExportOptions.plist` (`method=app-store-connect`, `destination=upload`, `signingStyle=automatic`, `teamID=UW9RHA37FH`, `manageAppVersionAndBuildNumber=false`), `-allowProvisioningUpdates` and the App Store Connect API key, then uploads to App Store Connect. Xcode creates or reuses the cloud-managed Apple Distribution certificate and the App Store provisioning profile for `com.jamesmcgee.vela` during export.
 
 Upload takes 10–20 minutes. App Store Connect emails you when processing finishes (usually 5–15 minutes). In TestFlight, open the build, answer the export-compliance question if asked (`ITSAppUsesNonExemptEncryption = false`; standard HTTPS/TLS only), add yourself under **Internal Testing**, install TestFlight on your iPhone, accept the invite and install AiCoded.
 
@@ -58,8 +59,8 @@ A tag push such as `ios-v1.5.1` also starts a build.
 
 ## 3. Signing and capabilities
 
-- Automatic signing: the Xcode project sets `DEVELOPMENT_TEAM = UW9RHA37FH` and `CODE_SIGN_STYLE = Automatic`; `xcodebuild archive` and `-exportArchive` pass the same team, bundle ID, `-allowProvisioningUpdates` and API key flags.
-- Use a **Team API key with Admin access**. Xcode uses it to create or fetch the Apple Distribution certificate and the App Store provisioning profile for `com.jamesmcgee.vela`. An Individual key cannot use provisioning endpoints.
+- Automatic signing: the Xcode project sets `DEVELOPMENT_TEAM = UW9RHA37FH` and `CODE_SIGN_STYLE = Automatic`, with no manual `CODE_SIGN_IDENTITY` override. `xcodebuild archive` runs unsigned (`CODE_SIGNING_ALLOWED=NO`), so archiving needs no development certificate or registered device.
+- Distribution signing happens once at export: `-exportArchive` passes `ExportOptions.plist` (`signingStyle=automatic`, `teamID=UW9RHA37FH`), `-allowProvisioningUpdates` and the API key flags. With a **Team API key with Admin access**, Xcode creates or reuses the cloud-managed Apple Distribution certificate and the App Store provisioning profile for `com.jamesmcgee.vela`. An Individual key cannot use provisioning endpoints.
 - `ExportOptions.plist` has no `provisioningProfiles` entry. That entry is for manual signing only.
 - No extra capability or entitlement is needed for the current app. Microphone and speech recognition need only their usage strings. Push Notifications, Associated Domains, Sign in with Apple and Wallet are not used.
 
@@ -94,7 +95,7 @@ Unused permission keys (Bluetooth, Health, camera, location, contacts, photos, m
 ## Troubleshooting
 
 - **Missing GitHub secrets**: add the four secrets above and rerun.
-- **Signing certificate or profile error**: use a Team App Store Connect API key with Admin access; confirm `APPLE_TEAM_ID` is `UW9RHA37FH` and the App Store Connect record uses `com.jamesmcgee.vela`.
+- **Signing certificate or profile error**: the archive is unsigned, so signing errors come from the export step. Use a Team App Store Connect API key with Admin access; confirm `APPLE_TEAM_ID` is `UW9RHA37FH` and the App Store Connect record uses `com.jamesmcgee.vela`.
 - **Agreement or entity error**: finish pending agreements, tax and banking details in App Store Connect.
 - **Version rejected**: type `1.5.0` or higher in the workflow input.
 - **Duplicate build number**: do not edit the workflow number. A new workflow run has a new run number; a re-run of the same run has a new attempt and gets a higher build number. If a build number was already uploaded outside this workflow, run the workflow again (new run number).
