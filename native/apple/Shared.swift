@@ -262,14 +262,6 @@ enum AiCodedTime {
         return mins > 0 ? "\(hours)h \(mins)m" : "\(hours)h"
     }
 
-    static func contextText(_ live: AiCodedLiveStatus) -> String {
-        let percent = max(0, min(100, live.contextPercent))
-        if live.contextLimit > 0 {
-            return "\(percent)% of \(compact(live.contextLimit)) tokens"
-        }
-        return "\(percent)% context"
-    }
-
     static func compact(_ value: Int) -> String {
         switch value {
         case 1_000_000...:
@@ -310,10 +302,9 @@ enum AiCodedLiveClient {
             DispatchQueue.main.async { completion(nil) }
             return
         }
-        components.queryItems = [
-            URLQueryItem(name: "op", value: "live-public"),
-            URLQueryItem(name: "token", value: token),
-        ]
+        // Send the token in the Authorization header, not the URL, so it does
+        // not appear in server access logs.
+        components.queryItems = [URLQueryItem(name: "op", value: "live-public")]
         guard let url = components.url else {
             DispatchQueue.main.async { completion(nil) }
             return
@@ -323,6 +314,7 @@ enum AiCodedLiveClient {
         request.timeoutInterval = 12
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
         URLSession.shared.dataTask(with: request) { data, response, _ in
             var result: AiCodedLiveStatus?
             if let data,
@@ -359,6 +351,7 @@ enum AiCodedLiveClient {
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("application/json", forHTTPHeaderField: "accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["token": token])
         URLSession.shared.dataTask(with: request) { data, response, _ in
             var stopped = false
@@ -451,6 +444,8 @@ enum AiCodedSharedStore {
         defaults.set(data, forKey: AiCodedShared.snapshotKey)
         if let live = snapshot.live {
             saveLiveCache(live.normalized())
+        } else {
+            defaults.removeObject(forKey: AiCodedShared.liveCacheKey)
         }
     }
 
@@ -477,6 +472,15 @@ enum AiCodedSharedStore {
     static func saveLiveCache(_ live: AiCodedLiveStatus?) {
         guard let live else {
             defaults.removeObject(forKey: AiCodedShared.liveCacheKey)
+            // Also clear the fallback copy inside the chat snapshot so an old
+            // run cannot reappear after the server reports no live status.
+            var snap = snapshot()
+            if snap.live != nil {
+                snap.live = nil
+                if let data = try? JSONEncoder().encode(snap) {
+                    defaults.set(data, forKey: AiCodedShared.snapshotKey)
+                }
+            }
             return
         }
         guard let data = try? JSONEncoder().encode(live) else { return }

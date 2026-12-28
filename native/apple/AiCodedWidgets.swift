@@ -445,6 +445,18 @@ private func liveURL(_ live: AiCodedLiveStatus?) -> URL {
     return URL(string: "aicoded://new")!
 }
 
+/// Fetch fresh live status when a device token exists; otherwise use the cache.
+private func loadLiveStatus(fallback: AiCodedLiveStatus?, completion: @escaping (AiCodedLiveStatus?) -> Void) {
+    let token = AiCodedSharedStore.liveToken().trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !token.isEmpty else {
+        DispatchQueue.main.async { completion(fallback) }
+        return
+    }
+    AiCodedLiveClient.fetch { fetched in
+        completion(fetched ?? fallback)
+    }
+}
+
 struct AgentEntry: TimelineEntry {
     let date: Date
     let live: AiCodedLiveStatus?
@@ -492,15 +504,7 @@ struct AgentWidgetProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<AgentEntry>) -> Void) {
         let snapshot = AiCodedSharedStore.snapshot()
         let fallback = AiCodedLiveClient.cached() ?? snapshot.live?.normalized()
-        let token = AiCodedSharedStore.liveToken().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !token.isEmpty else {
-            let entry = AgentEntry(date: Date(), live: fallback)
-            let next = Date().addingTimeInterval(15 * 60)
-            completion(Timeline(entries: [entry], policy: .after(next)))
-            return
-        }
-        AiCodedLiveClient.fetch { fetched in
-            let live = fetched ?? fallback
+        loadLiveStatus(fallback: fallback) { live in
             let entry = AgentEntry(date: Date(), live: live)
             // iOS decides the exact refresh time; ask for 45 s while an agent runs.
             let delay: TimeInterval = (live?.isRunning ?? false) ? 45 : 15 * 60
@@ -1099,10 +1103,13 @@ struct UsageWidgetProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<UsageEntry>) -> Void) {
         let snapshot = AiCodedSharedStore.snapshot()
-        let live = AiCodedLiveClient.cached() ?? snapshot.live?.normalized()
-        let entry = UsageEntry(date: Date(), snapshot: snapshot, live: live)
-        let next = Date().addingTimeInterval((live?.isRunning ?? false) ? 5 * 60 : 30 * 60)
-        completion(Timeline(entries: [entry], policy: .after(next)))
+        let fallback = AiCodedLiveClient.cached() ?? snapshot.live?.normalized()
+        loadLiveStatus(fallback: fallback) { live in
+            let entry = UsageEntry(date: Date(), snapshot: snapshot, live: live)
+            // Both live widgets refresh about every 45 s while an agent runs.
+            let delay: TimeInterval = (live?.isRunning ?? false) ? 45 : 15 * 60
+            completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(delay))))
+        }
     }
 }
 
@@ -1588,58 +1595,6 @@ struct AiCodedLiveActivity: Widget {
     }
 }
 
-// Ask the running agent to stop, then show “Stopping” on the widgets and Live Activities.
-@discardableResult
-@MainActor
-private func requestAgentStop() async -> Bool {
-    let stopped = await AiCodedLiveClient.stopAsync()
-    guard stopped else { return false }
-    AiCodedSharedStore.markLiveStopping()
-    let activities = Activity<AiCodedActivityAttributes>.activities
-    for activity in activities {
-        let current = activity.content.state
-        let next = AiCodedActivityAttributes.ContentState(
-            status: "Stopping",
-            detail: "Stop request sent. The agent stops in a few seconds.",
-            updatedAt: Date(),
-            task: current.task,
-            stepTitle: current.stepTitle,
-            stepIndex: current.stepIndex,
-            stepTotal: current.stepTotal,
-            contextPercent: current.contextPercent,
-            contextUsed: current.contextUsed,
-            contextLimit: current.contextLimit,
-            isRunning: true,
-            finishedAt: nil
-        )
-        await activity.update(ActivityContent(state: next, staleDate: Date().addingTimeInterval(45)))
-    }
-    WidgetCenter.shared.reloadAllTimelines()
-    return true
-}
-
-// Interactive Stop button on the grey Agent Status widget.
-struct StopAgentWidgetIntent: AppIntent {
-    static var title: LocalizedStringResource = "Stop AiCoded Agent"
-    static var description = IntentDescription("Ask the running AiCoded agent to stop.")
-
-    func perform() async throws -> some IntentResult {
-        _ = await requestAgentStop()
-        return .result()
-    }
-}
-
-// Interactive Stop button on the Lock Screen and Dynamic Island Live Activity.
-// LiveActivityIntent runs in the app's process, as Apple requires for Live Activity buttons.
-struct StopAgentLiveActivityIntent: LiveActivityIntent {
-    static var title: LocalizedStringResource = "Stop AiCoded Agent"
-    static var description = IntentDescription("Ask the running AiCoded agent to stop.")
-
-    func perform() async throws -> some IntentResult {
-        _ = await requestAgentStop()
-        return .result()
-    }
-}
 
 // MARK: - Control Center (iOS 18 and later)
 

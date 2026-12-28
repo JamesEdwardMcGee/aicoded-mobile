@@ -230,6 +230,10 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func setLiveConfig(_ call: CAPPluginCall) {
         let token = String((call.getString("token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
         AiCodedSharedStore.saveLiveToken(token)
+        if token.isEmpty {
+            // Signed out: remove the cached live status and the old device token.
+            AiCodedSharedStore.saveLiveCache(nil)
+        }
         WidgetCenter.shared.reloadAllTimelines()
         call.resolve(["ok": !token.isEmpty])
     }

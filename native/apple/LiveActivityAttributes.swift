@@ -1,5 +1,7 @@
 import ActivityKit
+import AppIntents
 import Foundation
+import WidgetKit
 
 // Shared by the app (which starts and updates it) and the widget extension
 // (which draws the Lock Screen and Dynamic Island views).
@@ -72,4 +74,58 @@ struct AiCodedActivityAttributes: ActivityAttributes {
     var chatTitle: String
     var modelName: String
     var startedAt: Date
+}
+
+// Ask the running agent to stop, then show “Stopping” on the widgets and Live Activities.
+// This file is compiled into both the app and widget targets so the Live Activity
+// intents run in the app's process, as Apple requires for Live Activity buttons.
+@discardableResult
+@MainActor
+private func requestAgentStop() async -> Bool {
+    let stopped = await AiCodedLiveClient.stopAsync()
+    guard stopped else { return false }
+    AiCodedSharedStore.markLiveStopping()
+    let activities = Activity<AiCodedActivityAttributes>.activities
+    for activity in activities {
+        let current = activity.content.state
+        let next = AiCodedActivityAttributes.ContentState(
+            status: "Stopping",
+            detail: "Stop request sent. The agent stops in a few seconds.",
+            updatedAt: Date(),
+            task: current.task,
+            stepTitle: current.stepTitle,
+            stepIndex: current.stepIndex,
+            stepTotal: current.stepTotal,
+            contextPercent: current.contextPercent,
+            contextUsed: current.contextUsed,
+            contextLimit: current.contextLimit,
+            isRunning: true,
+            finishedAt: nil
+        )
+        await activity.update(ActivityContent(state: next, staleDate: Date().addingTimeInterval(45)))
+    }
+    WidgetCenter.shared.reloadAllTimelines()
+    return true
+}
+
+// Interactive Stop button on the grey Agent Status widget.
+struct StopAgentWidgetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Stop AiCoded Agent"
+    static var description = IntentDescription("Ask the running AiCoded agent to stop.")
+
+    func perform() async throws -> some IntentResult {
+        _ = await requestAgentStop()
+        return .result()
+    }
+}
+
+// Interactive Stop button on the Lock Screen and Dynamic Island Live Activity.
+struct StopAgentLiveActivityIntent: LiveActivityIntent {
+    static var title: LocalizedStringResource = "Stop AiCoded Agent"
+    static var description = IntentDescription("Ask the running AiCoded agent to stop.")
+
+    func perform() async throws -> some IntentResult {
+        _ = await requestAgentStop()
+        return .result()
+    }
 }
