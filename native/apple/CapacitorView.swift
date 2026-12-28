@@ -12,6 +12,7 @@ public struct CapacitorView: UIViewControllerRepresentable {
 /// Registers the AppleFeatures plugin with the Capacitor bridge as soon as
 /// the web view loads. The plugin exposes widgets, Live Activities, Spotlight,
 /// Handoff, haptics and local reminder notifications to the live website.
+@objc(AiCodedBridgeViewController)
 final class AiCodedBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         super.capacitorDidLoad()
