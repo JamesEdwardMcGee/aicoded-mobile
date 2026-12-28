@@ -1,0 +1,38 @@
+name: Temporary file sync
+
+on:
+  workflow_dispatch:
+    inputs:
+      url:
+        required: true
+      sha:
+        required: true
+      message:
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and apply files
+        env:
+          FILE_URL: ${{ inputs.url }}
+          FILE_SHA: ${{ inputs.sha }}
+          COMMIT_MESSAGE: ${{ inputs.message }}
+        run: |
+          set -euo pipefail
+          curl -fsSL "$FILE_URL" -o /tmp/sync.zip
+          echo "$FILE_SHA  /tmp/sync.zip" | sha256sum -c -
+          rm -rf /tmp/sync-files && mkdir -p /tmp/sync-files
+          unzip -q /tmp/sync.zip -d /tmp/sync-files
+          cp -a /tmp/sync-files/. .
+          git config user.name "AiCoded Release"
+          git config user.email "release@aicoded.co.uk"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "$COMMIT_MESSAGE"
+          git push
