@@ -95,14 +95,16 @@ To change the icon later, replace `resources/icon.png` (keep it 1024×1024 RGB w
 
 | Feature | Native file(s) | How it works |
 | --- | --- | --- |
-| Siri, App Shortcuts, Action Button | `native/apple/AppIntents.swift` | App Intents save a pending prompt or action in the app group, open the app; the website consumes it and starts the chat. Includes Ask AiCoded, New Chat, Open Library, Open Applets and Check Daily Usage. |
-| Widgets (Small, Medium, Large, Lock Screen, StandBy) | `native/apple/AiCodedWidgets.swift`, `Shared.swift` | WidgetKit reads the app group snapshot: first 12 chat titles, active chat, today’s requests/tokens, upcoming reminder titles. |
-| Live Activities and Dynamic Island | `native/apple/LiveActivityAttributes.swift`, `AiCodedWidgets.swift`, `AppleFeaturesPlugin.swift` | ActivityKit starts/updates/ends an activity while a reply streams. |
+| Siri, App Shortcuts, Action Button | `native/apple/AppIntents.swift` | App Intents save a pending prompt or action in the app group, open the app; the website consumes it and starts the chat. Includes Ask AiCoded (“Ask AiCoded this”, “Ask AiCoded about this”), New Chat, Open Library, Open Applets, Check Daily Usage, Check Agent Status and Stop Agent. Check/Stop Agent call the live status endpoint directly. |
+| Widgets (Agent Status, Today & Context, AiCoded Recents; Small, Medium, Large, Lock Screen, StandBy) | `native/apple/AiCodedWidgets.swift`, `Shared.swift` | WidgetKit shows the grey Agent Status widget (task, live timer, step, context %, Stop button), today’s requests/tokens with context %, and recent chats/reminders/quick actions. Agent and Today widgets fetch live status with the signed device token; the timeline asks for a 45 s refresh while an agent runs and 15 minutes when idle (iOS chooses the exact time). |
+| Live Activities and Dynamic Island | `native/apple/LiveActivityAttributes.swift`, `AiCodedWidgets.swift`, `AppleFeaturesPlugin.swift` | ActivityKit starts/updates/ends an activity with task, step, live elapsed timer, context % bar and Stop button. The Dynamic Island shows the timer in the compact view and timer + context % when expanded. The open app mirrors a run from the website or desktop app. |
+| Live status sync (website/desktop → phone) | `src/lib/liveAgent.ts` (website), `server/live.js` (website), `Shared.swift` | Browser publishes live status to `/api/agent?op=live-put`; widgets/Siri read it with a signed token (`op=live-public`) and can request a stop (`op=live-stop`). The browser checks for stop requests on each 7-second heartbeat. No APNs push key is used. |
 | Control Center (iOS 18+) | `native/apple/AiCodedWidgets.swift` | New Chat and Ask AiCoded controls write a pending action and open the app. |
 | Share Sheet | `native/apple/ShareViewController.swift` | Reads shared text or links, lets the user edit, saves pending share text and opens `aicoded://share`. |
 | Handoff | `App.swift`, `AppleFeaturesPlugin.swift` | `NSUserActivity` `uk.co.aicoded.handoff` with the chat URL; continues on another Apple device. |
 | Spotlight | `AppleFeaturesPlugin.swift` | Indexes up to 12 chat titles with CoreSpotlight; opens `aicoded://chat/<id>`. |
 | Local reminder alerts | `AppleFeaturesPlugin.swift` | Schedules up to 20 upcoming `UNUserNotificationCenter` alerts only after the user enables them in Settings → Apple features. |
+| Widget token and reloads | `AppleFeaturesPlugin.swift` | `setLiveConfig` saves the signed device token from the signed-in website into the app group and reloads widgets; `reloadWidgets` reloads all timelines from Settings → Apple features. |
 | Haptics | `AppleFeaturesPlugin.swift` | Light impact when starting; success/error notification feedback when a reply finishes. |
 | Universal Links | `App.entitlements`, `App.swift`, website AASA | `https://aicoded.co.uk/chat/*`, `/library`, `/applets` open the app. |
 

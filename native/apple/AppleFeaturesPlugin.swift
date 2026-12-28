@@ -22,6 +22,8 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "startLiveActivity", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "updateLiveActivity", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "endLiveActivity", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "setLiveConfig", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "reloadWidgets", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "consumePendingIntent", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "consumePendingShare", returnType: CAPPluginReturnPromise),
     ]
@@ -63,6 +65,11 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    private func parseLive(_ raw: Any?) -> AiCodedLiveStatus? {
+        guard let obj = raw as? [String: Any] else { return nil }
+        return AiCodedLiveStatus.from(dictionary: obj)
+    }
+
     /// Index chat titles in Spotlight. Tapping a result opens aicoded://chat/<id>.
     private func indexChats(_ chats: [AiCodedChatSummary]) {
         let items: [CSSearchableItem] = chats.prefix(12).map { chat in
@@ -100,6 +107,7 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
                 tokens: Int(number(usage["tokens"]))
             ),
             reminders: parseReminders(obj["reminders"]),
+            live: parseLive(obj["live"]),
             updatedAt: Date().timeIntervalSince1970 * 1000
         )
         AiCodedSharedStore.saveSnapshot(snapshot)
@@ -217,15 +225,51 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    // MARK: - Live widget token and reloads
+
+    @objc func setLiveConfig(_ call: CAPPluginCall) {
+        let token = String((call.getString("token") ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
+        AiCodedSharedStore.saveLiveToken(token)
+        WidgetCenter.shared.reloadAllTimelines()
+        call.resolve(["ok": !token.isEmpty])
+    }
+
+    @objc func reloadWidgets(_ call: CAPPluginCall) {
+        WidgetCenter.shared.reloadAllTimelines()
+        call.resolve(["ok": true])
+    }
+
     // MARK: - Live Activities
 
-    private func activityContent(status: String, detail: String) -> ActivityContent<AiCodedActivityAttributes.ContentState> {
-        let state = AiCodedActivityAttributes.ContentState(
+    private func dateFromMs(_ value: Double?, fallback: Date = Date()) -> Date {
+        guard let value, value > 0 else { return fallback }
+        return Date(timeIntervalSince1970: value / 1000)
+    }
+
+    private func activityState(
+        from call: CAPPluginCall,
+        status: String,
+        detail: String,
+        running: Bool,
+        finishedAt: Date? = nil
+    ) -> AiCodedActivityAttributes.ContentState {
+        let percent = max(0, min(100, call.getInt("contextPercent") ?? 0))
+        let finishedMs = call.getDouble("finishedAt") ?? 0
+        let finished = running ? nil : (finishedAt ?? dateFromMs(finishedMs > 0 ? finishedMs : nil))
+        return AiCodedActivityAttributes.ContentState(
             status: status,
             detail: detail,
-            updatedAt: Date()
+            updatedAt: Date(),
+            task: call.getString("task") ?? "",
+            stepTitle: call.getString("stepTitle") ?? "",
+            stepIndex: call.getInt("stepIndex") ?? 0,
+            stepTotal: call.getInt("stepTotal") ?? 0,
+            contextPercent: percent,
+            contextUsed: call.getInt("contextUsed") ?? 0,
+            contextLimit: call.getInt("contextLimit") ?? 0,
+            isRunning: running,
+            finishedAt: finished
         )
-        return ActivityContent(state: state, staleDate: Date().addingTimeInterval(90))
     }
 
     @objc func startLiveActivity(_ call: CAPPluginCall) {
@@ -237,15 +281,22 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
         let modelName = call.getString("modelName") ?? ""
         let status = call.getString("status") ?? "Working…"
         let detail = call.getString("detail") ?? ""
+        let startedAt = dateFromMs(call.getDouble("startedAt"))
+        let state = activityState(from: call, status: status, detail: detail, running: true)
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(90))
         Task { @MainActor in
             for existing in Activity<AiCodedActivityAttributes>.activities {
                 await existing.end(nil, dismissalPolicy: .immediate)
             }
             do {
-                let attributes = AiCodedActivityAttributes(chatTitle: chatTitle, modelName: modelName)
+                let attributes = AiCodedActivityAttributes(
+                    chatTitle: chatTitle,
+                    modelName: modelName,
+                    startedAt: startedAt
+                )
                 let activity = try Activity.request(
                     attributes: attributes,
-                    content: activityContent(status: status, detail: detail),
+                    content: content,
                     pushType: nil
                 )
                 call.resolve(["started": true, "id": activity.id])
@@ -258,12 +309,14 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func updateLiveActivity(_ call: CAPPluginCall) {
         let status = call.getString("status") ?? "Working…"
         let detail = call.getString("detail") ?? ""
+        let state = activityState(from: call, status: status, detail: detail, running: true)
+        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(90))
         Task { @MainActor in
             guard let active = Activity<AiCodedActivityAttributes>.activities.first else {
                 call.resolve(["updated": false])
                 return
             }
-            await active.update(activityContent(status: status, detail: detail))
+            await active.update(content)
             call.resolve(["updated": true])
         }
     }
@@ -271,11 +324,12 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func endLiveActivity(_ call: CAPPluginCall) {
         let status = call.getString("status") ?? "Done"
         let detail = call.getString("detail") ?? ""
+        let state = activityState(from: call, status: status, detail: detail, running: false, finishedAt: Date())
+        let final = ActivityContent(state: state, staleDate: nil)
         Task { @MainActor in
             let activities = Activity<AiCodedActivityAttributes>.activities
             for active in activities {
-                let final = activityContent(status: status, detail: detail)
-                await active.end(final, dismissalPolicy: .after(Date().addingTimeInterval(4)))
+                await active.end(final, dismissalPolicy: .after(Date().addingTimeInterval(8)))
             }
             call.resolve(["ended": !activities.isEmpty])
         }

@@ -1,3 +1,4 @@
+import ActivityKit
 import AppIntents
 import SwiftUI
 import UIKit
@@ -413,8 +414,8 @@ struct AiCodedWidget: Widget {
         StaticConfiguration(kind: kind, provider: AiCodedProvider()) { entry in
             AiCodedWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("AiCoded")
-        .description("Recent chats, today’s usage, reminders and quick actions.")
+        .configurationDisplayName("AiCoded Recents")
+        .description("Recent chats, reminders and quick actions, or ask AiCoded.")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
@@ -427,52 +428,1066 @@ struct AiCodedWidget: Widget {
     }
 }
 
+// MARK: - Grey Agent Status widget
+
+private let agentGreyTop = Color(red: 0.27, green: 0.28, blue: 0.31)
+private let agentGreyBottom = Color(red: 0.13, green: 0.14, blue: 0.16)
+private let agentGreen = Color(red: 0.36, green: 0.86, blue: 0.58)
+
+private func shortTask(_ text: String, limit: Int = 24) -> String {
+    let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    if clean.count <= limit { return clean }
+    return String(clean.prefix(limit - 1)) + "…"
+}
+
+private func liveURL(_ live: AiCodedLiveStatus?) -> URL {
+    if let id = live?.chatId, !id.isEmpty { return chatURL(id) }
+    return URL(string: "aicoded://new")!
+}
+
+struct AgentEntry: TimelineEntry {
+    let date: Date
+    let live: AiCodedLiveStatus?
+}
+
+struct AgentWidgetProvider: TimelineProvider {
+    private func sample() -> AiCodedLiveStatus {
+        let now = Date().timeIntervalSince1970 * 1000
+        return AiCodedLiveStatus(
+            active: true,
+            runId: "sample-run",
+            chatId: "sample-chat",
+            chatTitle: "Fix the iOS widgets",
+            task: "Add the grey agent status widget",
+            status: "Working",
+            detail: "Writing the Swift views",
+            stepTitle: "Writing the Swift views",
+            stepIndex: 2,
+            stepTotal: 4,
+            modelName: "Claude Sonnet",
+            startedAt: now - 83_000,
+            updatedAt: now,
+            outcome: "",
+            contextUsed: 38_000,
+            contextLimit: 100_000,
+            contextPercent: 38,
+            source: "web"
+        )
+    }
+
+    func placeholder(in context: Context) -> AgentEntry {
+        AgentEntry(date: Date(), live: sample())
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (AgentEntry) -> Void) {
+        if context.isPreview {
+            completion(AgentEntry(date: Date(), live: sample()))
+            return
+        }
+        let snapshot = AiCodedSharedStore.snapshot()
+        let live = AiCodedLiveClient.cached() ?? snapshot.live?.normalized()
+        completion(AgentEntry(date: Date(), live: live))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<AgentEntry>) -> Void) {
+        let snapshot = AiCodedSharedStore.snapshot()
+        let fallback = AiCodedLiveClient.cached() ?? snapshot.live?.normalized()
+        let token = AiCodedSharedStore.liveToken().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
+            let entry = AgentEntry(date: Date(), live: fallback)
+            let next = Date().addingTimeInterval(15 * 60)
+            completion(Timeline(entries: [entry], policy: .after(next)))
+            return
+        }
+        AiCodedLiveClient.fetch { fetched in
+            let live = fetched ?? fallback
+            let entry = AgentEntry(date: Date(), live: live)
+            // iOS decides the exact refresh time; ask for 45 s while an agent runs.
+            let delay: TimeInterval = (live?.isRunning ?? false) ? 45 : 15 * 60
+            completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(delay))))
+        }
+    }
+}
+
+struct AgentStatusPill: View {
+    let live: AiCodedLiveStatus?
+
+    private var label: String {
+        guard let live else { return "Not connected" }
+        if live.isRunning { return live.status.isEmpty ? "Working" : live.status }
+        if live.stale || live.outcome == "offline" { return "Offline" }
+        return live.stateLabel
+    }
+
+    private var tint: Color {
+        guard let live else { return Color.white.opacity(0.5) }
+        if live.isRunning { return agentGreen }
+        if live.stale || live.outcome == "offline" { return .orange }
+        if live.outcome == "error" { return .red }
+        return Color.white.opacity(0.62)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle().fill(tint).frame(width: 6, height: 6)
+            Text(label)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.9))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(Color.white.opacity(0.12), in: Capsule())
+    }
+}
+
+struct AgentTimerText: View {
+    let live: AiCodedLiveStatus?
+    var size: CGFloat = 20
+    var weight: Font.Weight = .semibold
+
+    var body: some View {
+        Group {
+            if let live, live.startedAt > 0 {
+                if live.isRunning {
+                    Text(timerInterval: live.startedDate...Date().addingTimeInterval(24 * 3600), countsDown: false, showsHours: true)
+                } else {
+                    Text(AiCodedTime.elapsed(startMs: live.startedAt, endMs: live.finishedAt ?? live.updatedAt))
+                }
+            } else {
+                Text("--")
+            }
+        }
+        .font(.system(size: size, weight: weight, design: .rounded).monospacedDigit())
+        .lineLimit(1)
+        .minimumScaleFactor(0.65)
+    }
+}
+
+struct AgentContextBar: View {
+    let percent: Int
+    var height: CGFloat = 6
+    var tint: Color = .white
+    var track: Color = Color.white.opacity(0.16)
+
+    private var ratio: CGFloat {
+        CGFloat(max(0, min(100, percent))) / 100
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(track)
+                Capsule()
+                    .fill(percent >= 80 ? Color.orange : tint)
+                    .frame(width: max(0, geo.size.width * ratio))
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+struct AgentStopButton: View {
+    var compact: Bool = false
+
+    var body: some View {
+        Button(intent: StopAgentWidgetIntent()) {
+            Group {
+                if compact {
+                    Image(systemName: "stop.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 26, height: 26)
+                        .background(Color.white.opacity(0.16), in: Circle())
+                } else {
+                    HStack(spacing: 5) {
+                        Image(systemName: "stop.fill").font(.system(size: 9.5, weight: .bold))
+                        Text("Stop").font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 7)
+                    .background(Color.white.opacity(0.16), in: Capsule())
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Stop agent")
+    }
+}
+
+private func agentStepLine(_ live: AiCodedLiveStatus, short: Bool = false) -> String {
+    if live.isRunning {
+        if !live.stepTitle.isEmpty {
+            if live.stepTotal > 0 {
+                let index = max(1, min(live.stepIndex, live.stepTotal))
+                return short ? "\(index)/\(live.stepTotal) · \(live.stepTitle)" : "Step \(index) of \(live.stepTotal) · \(live.stepTitle)"
+            }
+            return live.stepTitle
+        }
+        if !live.detail.isEmpty { return live.detail }
+        return live.status.isEmpty ? "Working" : live.status
+    }
+    if live.stale || live.outcome == "offline" { return "No update from the agent recently." }
+    if !live.detail.isEmpty { return live.detail }
+    if !live.stepTitle.isEmpty { return live.stepTitle }
+    return "Ready for the next task"
+}
+
+struct AgentSmallWidgetView: View {
+    let entry: AgentEntry
+    private var live: AiCodedLiveStatus? { entry.live }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                AiCodedOrb(size: 19)
+                Text("AGENT")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(.white.opacity(0.72))
+                Spacer(minLength: 0)
+                if live?.isRunning == true {
+                    AgentStopButton(compact: true)
+                }
+            }
+            if let live {
+                Text(live.titleText)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
+                AgentTimerText(live: live, size: 22)
+                    .foregroundStyle(.white)
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 3) {
+                    AgentContextBar(percent: live.contextPercent, height: 5)
+                    HStack(spacing: 4) {
+                        Text("\(max(0, min(100, live.contextPercent)))% context")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.92))
+                        Spacer(minLength: 0)
+                        Text(live.isRunning ? (live.stepTotal > 0 ? "\(max(1, min(live.stepIndex, live.stepTotal)))/\(live.stepTotal)" : live.stateLabel) : live.stateLabel)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.65))
+                            .lineLimit(1)
+                    }
+                }
+            } else {
+                Text("No live status yet")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("Sign in on AiCoded to see your agent here.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(3)
+                Spacer(minLength: 0)
+                Text("Updates while your agent works")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.55))
+            }
+        }
+    }
+}
+
+struct AgentMediumWidgetView: View {
+    let entry: AgentEntry
+    private var live: AiCodedLiveStatus? { entry.live }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                AiCodedOrb(size: 22)
+                Text("AiCoded Agent")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.82))
+                Spacer(minLength: 4)
+                AgentStatusPill(live: live)
+            }
+            if let live {
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(live.titleText)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(2)
+                        Text(agentStepLine(live))
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.68))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        AgentTimerText(live: live, size: 21)
+                            .foregroundStyle(.white)
+                        Text(live.isRunning ? "running" : "total")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        AgentContextBar(percent: live.contextPercent, height: 6)
+                        HStack(spacing: 5) {
+                            Text("\(max(0, min(100, live.contextPercent)))% context")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.92))
+                            if live.contextLimit > 0 {
+                                Text("· \(AiCodedTime.compact(live.contextUsed)) / \(AiCodedTime.compact(live.contextLimit)) tokens")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.white.opacity(0.62))
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    if live.isRunning {
+                        AgentStopButton()
+                    }
+                }
+            } else {
+                Spacer(minLength: 0)
+                Text("See what your agent is doing")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("Sign in on the website or desktop app and start a task. This grey box shows the task, a live timer, the current step and the context % here.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(3)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+struct AgentLargeWidgetView: View {
+    let entry: AgentEntry
+    private var live: AiCodedLiveStatus? { entry.live }
+
+    private func sourceLabel(_ live: AiCodedLiveStatus) -> String {
+        if live.isRunning {
+            switch live.source {
+            case "desktop": return "Running on your computer (desktop app)"
+            case "web": return "Running on your computer (website)"
+            default: return "Running"
+            }
+        }
+        if live.stale || live.outcome == "offline" { return "Last update was \(AiCodedTime.elapsed(startMs: live.updatedAt)) ago" }
+        return "\(live.stateLabel) · updated \(AiCodedTime.elapsed(startMs: live.updatedAt)) ago"
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            HStack(spacing: 8) {
+                AiCodedOrb(size: 26)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("AiCoded Agent")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text(live?.chatTitle.isEmpty == false ? (live?.chatTitle ?? "") : "Live status")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.white.opacity(0.62))
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                AgentStatusPill(live: live)
+            }
+            if let live {
+                Text(live.titleText)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        AgentTimerText(live: live, size: 32, weight: .bold)
+                            .foregroundStyle(.white)
+                        Text(live.isRunning ? "Elapsed time" : "Total time")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.58))
+                    }
+                    Spacer(minLength: 6)
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text("\(max(0, min(100, live.contextPercent)))%")
+                            .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.white)
+                        Text("context used")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.58))
+                    }
+                }
+                VStack(alignment: .leading, spacing: 5) {
+                    AgentContextBar(percent: live.contextPercent, height: 8)
+                    HStack(spacing: 5) {
+                        if live.contextLimit > 0 {
+                            Text("\(AiCodedTime.compact(live.contextUsed)) of \(AiCodedTime.compact(live.contextLimit)) tokens")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.7))
+                        } else {
+                            Text("Context window not reported yet")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.7))
+                        }
+                        Spacer(minLength: 4)
+                        if !live.modelName.isEmpty {
+                            Text(live.modelName)
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.62))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                Divider().overlay(Color.white.opacity(0.14))
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(live.isRunning ? "CURRENT STEP" : "LAST STEP")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .tracking(0.7)
+                        .foregroundStyle(.white.opacity(0.55))
+                    HStack(alignment: .top, spacing: 7) {
+                        Image(systemName: live.isRunning ? "bolt.fill" : "checkmark.circle.fill")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(live.isRunning ? agentGreen : Color.white.opacity(0.6))
+                            .padding(.top, 1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(agentStepLine(live))
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(2)
+                            if live.stepTotal > 0 && live.stepTitle.isEmpty == false {
+                                Text("Step \(max(1, min(live.stepIndex, live.stepTotal))) of \(live.stepTotal)")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.6))
+                            }
+                            if !live.detail.isEmpty && live.detail != live.stepTitle {
+                                Text(live.detail)
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(.white.opacity(0.62))
+                                    .lineLimit(2)
+                            }
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Text(sourceLabel(live))
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.58))
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if live.isRunning {
+                        AgentStopButton()
+                    }
+                }
+            } else {
+                Spacer(minLength: 0)
+                Text("Your agent, live on your Home Screen")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text("Sign in on the AiCoded website or desktop app and start a task. This grey box shows what your agent is doing, how long it has been running, the current step and the context %.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(4)
+                Text("Widgets refresh about every 45 seconds while a task runs. iOS controls the exact timing.")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.white.opacity(0.5))
+                    .lineLimit(2)
+                Spacer(minLength: 0)
+            }
+        }
+    }
+}
+
+struct AgentCircularView: View {
+    let live: AiCodedLiveStatus?
+
+    private var percent: Int {
+        max(0, min(100, live?.contextPercent ?? 0))
+    }
+
+    var body: some View {
+        if let live {
+            Gauge(value: Double(percent), in: 0...100) {
+                Image(systemName: live.isRunning ? "bolt.fill" : "checkmark")
+            } currentValueLabel: {
+                Text("\(percent)%")
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+            }
+            .gaugeStyle(.accessoryCircularCapacity)
+        } else {
+            ZStack {
+                AccessoryWidgetBackground()
+                VStack(spacing: 2) {
+                    AiCodedOrb(size: 22)
+                    Text("Agent")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+            }
+        }
+    }
+}
+
+struct AgentRectangularView: View {
+    let live: AiCodedLiveStatus?
+
+    var body: some View {
+        HStack(spacing: 7) {
+            AiCodedOrb(size: 26)
+            if let live {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("AiCoded Agent")
+                        .font(.system(size: 11, weight: .semibold))
+                    Text(shortTask(live.titleText))
+                        .font(.system(size: 12, weight: .semibold))
+                        .lineLimit(1)
+                    HStack(spacing: 5) {
+                        if live.startedAt > 0 {
+                            if live.isRunning {
+                                Text(timerInterval: live.startedDate...Date().addingTimeInterval(3600), countsDown: false, showsHours: false)
+                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    .lineLimit(1)
+                            } else {
+                                Text(AiCodedTime.elapsed(startMs: live.startedAt, endMs: live.finishedAt ?? live.updatedAt))
+                                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                                    .lineLimit(1)
+                            }
+                        }
+                        Text("· \(max(0, min(100, live.contextPercent)))% ctx")
+                            .font(.system(size: 11, weight: .semibold))
+                            .lineLimit(1)
+                    }
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("AiCoded Agent")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("No live status yet")
+                        .font(.system(size: 11))
+                        .lineLimit(2)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct AgentInlineView: View {
+    let live: AiCodedLiveStatus?
+
+    var body: some View {
+        if let live {
+            Label(
+                live.isRunning
+                    ? "\(max(0, min(100, live.contextPercent)))% · \(shortTask(live.titleText, limit: 20))"
+                    : "\(live.stateLabel) · \(max(0, min(100, live.contextPercent)))%",
+                systemImage: live.isRunning ? "bolt.fill" : "checkmark"
+            )
+        } else {
+            Label("AiCoded Agent", systemImage: "bolt.fill")
+        }
+    }
+}
+
+struct AgentWidgetEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: AgentEntry
+
+    private var isAccessory: Bool {
+        family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline
+    }
+
+    var body: some View {
+        Group {
+            switch family {
+            case .systemSmall:
+                AgentSmallWidgetView(entry: entry).padding(14)
+            case .systemMedium:
+                AgentMediumWidgetView(entry: entry).padding(14)
+            case .systemLarge:
+                AgentLargeWidgetView(entry: entry).padding(16)
+            case .accessoryCircular:
+                AgentCircularView(live: entry.live)
+            case .accessoryRectangular:
+                AgentRectangularView(live: entry.live)
+            case .accessoryInline:
+                AgentInlineView(live: entry.live)
+            default:
+                AgentSmallWidgetView(entry: entry).padding(14)
+            }
+        }
+        .widgetURL(liveURL(entry.live))
+        .containerBackground(for: .widget) {
+            if isAccessory {
+                Color.clear
+            } else {
+                LinearGradient(colors: [agentGreyTop, agentGreyBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+        }
+    }
+}
+
+struct AiCodedAgentWidget: Widget {
+    let kind = "AiCodedAgentWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: AgentWidgetProvider()) { entry in
+            AgentWidgetEntryView(entry: entry)
+        }
+        .configurationDisplayName("Agent Status")
+        .description("A grey live box: what your agent is doing, how long it has run, the step and the context %.")
+        .supportedFamilies([
+            .systemSmall,
+            .systemMedium,
+            .systemLarge,
+            .accessoryCircular,
+            .accessoryRectangular,
+            .accessoryInline,
+        ])
+        .contentMarginsDisabled()
+    }
+}
+
+// MARK: - Today usage and context widget
+
+struct UsageEntry: TimelineEntry {
+    let date: Date
+    let snapshot: AiCodedSnapshot
+    let live: AiCodedLiveStatus?
+}
+
+struct UsageWidgetProvider: TimelineProvider {
+    private func sample() -> AiCodedSnapshot {
+        AiCodedSnapshot(
+            chats: [AiCodedChatSummary(id: "sample-1", title: "Build a tip calculator", updatedAt: Date().timeIntervalSince1970 * 1000)],
+            usageToday: AiCodedUsageSummary(requests: 6, tokens: 48_200),
+            reminders: [],
+            updatedAt: Date().timeIntervalSince1970 * 1000
+        )
+    }
+
+    private func sampleLive() -> AiCodedLiveStatus {
+        let now = Date().timeIntervalSince1970 * 1000
+        return AiCodedLiveStatus(
+            active: true,
+            runId: "sample-run",
+            chatTitle: "Fix the iOS widgets",
+            task: "Add the grey agent status widget",
+            status: "Working",
+            stepTitle: "Writing the Swift views",
+            stepIndex: 2,
+            stepTotal: 4,
+            startedAt: now - 83_000,
+            updatedAt: now,
+            contextUsed: 38_000,
+            contextLimit: 100_000,
+            contextPercent: 38
+        )
+    }
+
+    func placeholder(in context: Context) -> UsageEntry {
+        UsageEntry(date: Date(), snapshot: sample(), live: sampleLive())
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (UsageEntry) -> Void) {
+        if context.isPreview {
+            completion(UsageEntry(date: Date(), snapshot: sample(), live: sampleLive()))
+            return
+        }
+        let snapshot = AiCodedSharedStore.snapshot()
+        let live = AiCodedLiveClient.cached() ?? snapshot.live?.normalized()
+        completion(UsageEntry(date: Date(), snapshot: snapshot, live: live))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<UsageEntry>) -> Void) {
+        let snapshot = AiCodedSharedStore.snapshot()
+        let live = AiCodedLiveClient.cached() ?? snapshot.live?.normalized()
+        let entry = UsageEntry(date: Date(), snapshot: snapshot, live: live)
+        let next = Date().addingTimeInterval((live?.isRunning ?? false) ? 5 * 60 : 30 * 60)
+        completion(Timeline(entries: [entry], policy: .after(next)))
+    }
+}
+
+private func usagePercent(_ live: AiCodedLiveStatus?) -> Int {
+    guard let live, live.contextLimit > 0 || live.contextUsed > 0 || live.contextPercent > 0 else { return 0 }
+    return max(0, min(100, live.contextPercent))
+}
+
+struct UsageSmallWidgetView: View {
+    let entry: UsageEntry
+
+    var body: some View {
+        let requests = entry.snapshot.usageToday.requests
+        let tokens = entry.snapshot.usageToday.tokens
+        let percent = usagePercent(entry.live)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                AiCodedOrb(size: 20)
+                Text("TODAY")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .tracking(0.8)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            Text("\(requests)")
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(requests == 1 ? "request" : "requests")
+                .font(.system(size: 10.5, weight: .medium))
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(compactCount(tokens)) tokens")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.primary)
+                if entry.live != nil {
+                    AgentContextBar(percent: percent, height: 5, tint: brandBlue, track: Color(.systemGray5))
+                    HStack(spacing: 4) {
+                        Text("\(percent)% context")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.primary)
+                        Spacer(minLength: 0)
+                        Text(entry.live?.isRunning == true ? "Live" : (entry.live?.stateLabel ?? "Idle"))
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("No context data yet")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+struct UsageMediumWidgetView: View {
+    let entry: UsageEntry
+
+    var body: some View {
+        let requests = entry.snapshot.usageToday.requests
+        let tokens = entry.snapshot.usageToday.tokens
+        let percent = usagePercent(entry.live)
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 7) {
+                AiCodedOrb(size: 22)
+                Text("AiCoded Today")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 4)
+                Text("Today")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(requests)")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                    Text(requests == 1 ? "request" : "requests")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(compactCount(tokens))
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.primary)
+                    Text("tokens")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("\(percent)%")
+                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .foregroundStyle(brandBlue)
+                    Text("context")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            AgentContextBar(percent: percent, height: 6, tint: brandBlue, track: Color(.systemGray5))
+            HStack(spacing: 6) {
+                if let live = entry.live, live.isRunning {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(brandBlue)
+                    Text(live.titleText)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                } else {
+                    Text(entry.live?.stateLabel == "Offline" ? "Agent offline" : "Ask AiCoded to start a task")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Link(destination: URL(string: "aicoded://new")!) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus").font(.system(size: 9.5, weight: .semibold))
+                        Text("New chat").font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(brandBlue, in: Capsule())
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct UsageCircularView: View {
+    let entry: UsageEntry
+
+    var body: some View {
+        Gauge(value: Double(usagePercent(entry.live)), in: 0...100) {
+            Image(systemName: "chart.bar.fill")
+        } currentValueLabel: {
+            Text("\(usagePercent(entry.live))%")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+        }
+        .gaugeStyle(.accessoryCircularCapacity)
+    }
+}
+
+struct UsageRectangularView: View {
+    let entry: UsageEntry
+
+    var body: some View {
+        let requests = entry.snapshot.usageToday.requests
+        let tokens = entry.snapshot.usageToday.tokens
+        let percent = usagePercent(entry.live)
+        HStack(spacing: 7) {
+            AiCodedOrb(size: 24)
+            VStack(alignment: .leading, spacing: 0) {
+                Text("AiCoded Today")
+                    .font(.system(size: 11, weight: .semibold))
+                Text("\(requests) \(requests == 1 ? "request" : "requests") · \(compactCount(tokens)) tokens")
+                    .font(.system(size: 11))
+                    .lineLimit(1)
+                Text("\(percent)% context")
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+struct UsageInlineView: View {
+    let entry: UsageEntry
+
+    var body: some View {
+        let requests = entry.snapshot.usageToday.requests
+        Label("\(requests) \(requests == 1 ? "request" : "requests") today", systemImage: "chart.bar.fill")
+    }
+}
+
+struct UsageWidgetEntryView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: UsageEntry
+
+    private var isAccessory: Bool {
+        family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline
+    }
+
+    var body: some View {
+        Group {
+            switch family {
+            case .systemSmall:
+                UsageSmallWidgetView(entry: entry).padding(14)
+            case .systemMedium:
+                UsageMediumWidgetView(entry: entry).padding(14)
+            case .accessoryCircular:
+                UsageCircularView(entry: entry)
+            case .accessoryRectangular:
+                UsageRectangularView(entry: entry)
+            case .accessoryInline:
+                UsageInlineView(entry: entry)
+            default:
+                UsageSmallWidgetView(entry: entry).padding(14)
+            }
+        }
+        .widgetURL(URL(string: "aicoded://new")!)
+        .containerBackground(for: .widget) {
+            if isAccessory {
+                Color.clear
+            } else {
+                Color(.systemBackground)
+            }
+        }
+    }
+}
+
+struct AiCodedUsageWidget: Widget {
+    let kind = "AiCodedUsageWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: UsageWidgetProvider()) { entry in
+            UsageWidgetEntryView(entry: entry)
+        }
+        .configurationDisplayName("Today & Context")
+        .description("Today’s requests and tokens, plus the context % of your current task.")
+        .supportedFamilies([
+            .systemSmall,
+            .systemMedium,
+            .accessoryCircular,
+            .accessoryRectangular,
+            .accessoryInline,
+        ])
+        .contentMarginsDisabled()
+    }
+}
+
 // MARK: - Live Activity and Dynamic Island
+
+private func liveTaskText(_ context: ActivityViewContext<AiCodedActivityAttributes>) -> String {
+    let task = context.state.task.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !task.isEmpty { return task }
+    let chat = context.attributes.chatTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+    return chat.isEmpty ? "AiCoded agent" : chat
+}
+
+private func liveStepText(_ context: ActivityViewContext<AiCodedActivityAttributes>) -> String {
+    if !context.state.stepTitle.isEmpty {
+        if context.state.stepTotal > 0 {
+            let index = max(1, min(context.state.stepIndex, context.state.stepTotal))
+            return "Step \(index) of \(context.state.stepTotal) · \(context.state.stepTitle)"
+        }
+        return context.state.stepTitle
+    }
+    return context.state.detail
+}
+
+private func livePercent(_ context: ActivityViewContext<AiCodedActivityAttributes>) -> Int {
+    max(0, min(100, context.state.contextPercent))
+}
+
+private func liveStartDate(_ context: ActivityViewContext<AiCodedActivityAttributes>) -> Date {
+    context.attributes.startedAt.timeIntervalSince1970 > 0 ? context.attributes.startedAt : context.state.updatedAt
+}
+
+private func liveTimerRange(_ startedAt: Date) -> ClosedRange<Date> {
+    let end = max(Date().addingTimeInterval(12 * 3600), startedAt.addingTimeInterval(60))
+    return startedAt...end
+}
+
+private func liveFinishedElapsed(_ context: ActivityViewContext<AiCodedActivityAttributes>) -> String {
+    let start = liveStartDate(context)
+    let end = context.state.finishedAt ?? context.state.updatedAt
+    return AiCodedTime.elapsed(startMs: start.timeIntervalSince1970 * 1000, endMs: end.timeIntervalSince1970 * 1000)
+}
 
 struct LiveActivityLockScreenView: View {
     let context: ActivityViewContext<AiCodedActivityAttributes>
 
+    private var start: Date { liveStartDate(context) }
+    private var percent: Int { livePercent(context) }
+    private var stepText: String { liveStepText(context) }
+
+    private var contextDetail: String {
+        if context.state.contextLimit > 0 {
+            return "\(percent)% of \(AiCodedTime.compact(context.state.contextLimit)) tokens"
+        }
+        return "\(percent)% context"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                AiCodedOrb(size: 26)
-                VStack(alignment: .leading, spacing: 1) {
+                AiCodedOrb(size: 24)
+                VStack(alignment: .leading, spacing: 0) {
                     Text("AiCoded")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
-                    Text(context.attributes.chatTitle)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.65))
+                    Text(context.attributes.chatTitle.isEmpty ? "Agent" : context.attributes.chatTitle)
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 6)
-                ProgressView()
-                    .tint(.white)
-                    .scaleEffect(0.85)
-            }
-            Text(context.state.status)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.white)
-            if !context.state.detail.isEmpty {
-                Text(context.state.detail)
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(2)
-            }
-            HStack(spacing: 6) {
-                if !context.attributes.modelName.isEmpty {
-                    Text(context.attributes.modelName)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.72))
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(context.state.isRunning ? agentGreen : Color.white.opacity(0.6))
+                        .frame(width: 7, height: 7)
+                    Text(context.state.isRunning ? (context.state.status.isEmpty ? "Working" : context.state.status) : "Finished")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.9))
                         .lineLimit(1)
                 }
-                Spacer(minLength: 0)
-                Text(context.state.updatedAt, style: .time)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.62))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Color.white.opacity(0.12), in: Capsule())
+            }
+            Text(liveTaskText(context))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(2)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Group {
+                    if context.state.isRunning {
+                        Text(timerInterval: liveTimerRange(start), countsDown: false, showsHours: true)
+                    } else {
+                        Text(liveFinishedElapsed(context))
+                    }
+                }
+                .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("\(percent)%")
+                        .font(.system(size: 22, weight: .bold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                    Text("context")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.6))
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                AgentContextBar(percent: percent, height: 6)
+                HStack(spacing: 5) {
+                    Text(contextDetail)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                    Spacer(minLength: 4)
+                    if !context.attributes.modelName.isEmpty {
+                        Text(context.attributes.modelName)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.62))
+                            .lineLimit(1)
+                    }
+                }
+            }
+            if !stepText.isEmpty {
+                HStack(spacing: 6) {
+                    Image(systemName: context.state.isRunning ? "bolt.fill" : "checkmark.circle.fill")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.72))
+                    Text(stepText)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.82))
+                        .lineLimit(2)
+                }
+            }
+            if context.state.isRunning {
+                Button(intent: StopAgentWidgetIntent()) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold))
+                        Text("Stop agent").font(.system(size: 12, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
             }
         }
-        .padding(14)
+        .padding(16)
         .activityBackgroundTint(brandInk)
         .activitySystemActionForegroundColor(.white)
     }
@@ -487,32 +1502,63 @@ struct AiCodedLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     HStack(spacing: 6) {
                         AiCodedOrb(size: 20)
-                        Text("AiCoded")
-                            .font(.caption.bold())
-                            .foregroundStyle(.white)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("AiCoded")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.7))
+                            Text(context.attributes.chatTitle.isEmpty ? "Agent" : context.attributes.chatTitle)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                        }
                     }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    ProgressView()
-                        .tint(.white)
-                        .scaleEffect(0.8)
-                }
-                DynamicIslandExpandedRegion(.center) {
-                    Text(context.attributes.chatTitle)
-                        .font(.caption.weight(.medium))
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Group {
+                            if context.state.isRunning {
+                                Text(timerInterval: liveTimerRange(liveStartDate(context)), countsDown: false, showsHours: true)
+                            } else {
+                                Text(liveFinishedElapsed(context))
+                            }
+                        }
+                        .font(.system(size: 17, weight: .semibold, design: .rounded).monospacedDigit())
                         .foregroundStyle(.white)
                         .lineLimit(1)
+                        .multilineTextAlignment(.trailing)
+                        Text("\(livePercent(context))% context")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .lineLimit(1)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(context.state.status)
-                            .font(.footnote.weight(.semibold))
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(liveTaskText(context))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
-                        if !context.state.detail.isEmpty {
-                            Text(context.state.detail)
-                                .font(.caption2)
-                                .foregroundStyle(.white.opacity(0.7))
+                            .lineLimit(1)
+                        if !liveStepText(context).isEmpty {
+                            Text(liveStepText(context))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.white.opacity(0.72))
                                 .lineLimit(1)
+                        }
+                        HStack(spacing: 8) {
+                            AgentContextBar(percent: livePercent(context), height: 5)
+                            if context.state.isRunning {
+                                Button(intent: StopAgentWidgetIntent()) {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: "stop.fill").font(.system(size: 9, weight: .bold))
+                                        Text("Stop").font(.system(size: 11, weight: .semibold))
+                                    }
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(Color.white.opacity(0.16), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -520,14 +1566,59 @@ struct AiCodedLiveActivity: Widget {
             } compactLeading: {
                 AiCodedOrb(size: 18)
             } compactTrailing: {
-                ProgressView()
-                    .tint(.white)
-                    .scaleEffect(0.72)
+                if context.state.isRunning {
+                    Text(timerInterval: liveTimerRange(liveStartDate(context)), countsDown: false, showsHours: false)
+                        .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                        .frame(width: 46, alignment: .trailing)
+                        .multilineTextAlignment(.trailing)
+                } else {
+                    Text("\(livePercent(context))%")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                }
             } minimal: {
                 AiCodedOrb(size: 18)
             }
             .keylineTint(brandBlue)
         }
+    }
+}
+
+// Interactive Stop button used by the grey Agent widget and Live Activities.
+struct StopAgentWidgetIntent: AppIntent {
+    static var title: LocalizedStringResource = "Stop AiCoded Agent"
+    static var description = IntentDescription("Ask the running AiCoded agent to stop.")
+
+    func perform() async throws -> some IntentResult {
+        let stopped = await AiCodedLiveClient.stopAsync()
+        if stopped {
+            AiCodedSharedStore.markLiveStopping()
+            let activities = Activity<AiCodedActivityAttributes>.activities
+            for activity in activities {
+                let current = activity.content.state
+                let next = AiCodedActivityAttributes.ContentState(
+                    status: "Stopping",
+                    detail: "Stop request sent. The agent stops in a few seconds.",
+                    updatedAt: Date(),
+                    task: current.task,
+                    stepTitle: current.stepTitle,
+                    stepIndex: current.stepIndex,
+                    stepTotal: current.stepTotal,
+                    contextPercent: current.contextPercent,
+                    contextUsed: current.contextUsed,
+                    contextLimit: current.contextLimit,
+                    isRunning: true,
+                    finishedAt: nil
+                )
+                await activity.update(ActivityContent(state: next, staleDate: Date().addingTimeInterval(45)))
+            }
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+        return .result()
     }
 }
 
@@ -586,7 +1677,9 @@ struct AskAiCodedControl: ControlWidget {
 @main
 struct AiCodedWidgetsBundle: WidgetBundle {
     var body: some Widget {
+        AiCodedAgentWidget()
         AiCodedWidget()
+        AiCodedUsageWidget()
         AiCodedLiveActivity()
         if #available(iOS 18.0, *) {
             NewChatControl()
