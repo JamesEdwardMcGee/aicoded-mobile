@@ -2,14 +2,13 @@ import AppIntents
 import Foundation
 
 // Siri, Shortcuts, Spotlight and the Action Button use these App Intents.
-// "Open app" actions save a small request in the app group. The web app reads
-// it when it comes to the foreground and starts the chat, so every action uses
-// the same account, keys, models and sync as the rest of AiCoded.
+// Ask AiCoded answers aloud right in Siri with a short reply from the account's
+// device token, without opening the app. Navigation actions save a small
+// request in the app group and open the app, where the website consumes it.
 
 struct AskAiCodedIntent: AppIntent {
     static var title: LocalizedStringResource = "Ask AiCoded"
-    static var description = IntentDescription("Start a new chat in AiCoded with a prompt.")
-    static var openAppWhenRun: Bool { true }
+    static var description = IntentDescription("Ask AiCoded a question and hear a short answer from Siri.")
 
     @Parameter(title: "Prompt", requestValueDialog: "What should I ask AiCoded?")
     var prompt: String
@@ -20,10 +19,23 @@ struct AskAiCodedIntent: AppIntent {
         self.prompt = prompt
     }
 
+    static var parameterSummary: some ParameterSummary {
+        Summary("Ask AiCoded \(\\.$prompt)")
+    }
+
     func perform() async throws -> some IntentResult & ProvidesDialog {
         let clean = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        AiCodedSharedStore.savePendingPrompt(clean.isEmpty ? "Hello" : clean, source: "siri")
-        return .result(dialog: "Opening AiCoded with your prompt.")
+        guard !clean.isEmpty else {
+            return .result(dialog: "Tell me what you want to ask AiCoded.")
+        }
+        let token = AiCodedSharedStore.liveToken().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty else {
+            return .result(dialog: "Open AiCoded and sign in once, then ask me again.")
+        }
+        if let answer = await AiCodedLiveClient.quickAskAsync(prompt: clean) {
+            return .result(dialog: "\(answer)")
+        }
+        return .result(dialog: "I could not get an answer from AiCoded. Try again in a moment.")
     }
 }
 
@@ -65,13 +77,20 @@ struct CheckUsageIntent: AppIntent {
     static var description = IntentDescription("Hear how many AiCoded requests and tokens you used today.")
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let usage = AiCodedSharedStore.snapshot().usageToday
+        let fallback = AiCodedSharedStore.snapshot().usageToday
+        let fetched = await AiCodedLiveClient.fetchUsageAsync(date: AiCodedTime.dayKey())
+        let usage: AiCodedUsageSummary
+        if let fetched, !(fetched.isEmpty && !fallback.isEmpty) {
+            usage = fetched
+        } else {
+            usage = fallback
+        }
         if usage.requests == 0 {
             return .result(dialog: "You have not made any AiCoded requests today.")
         }
         let noun = usage.requests == 1 ? "request" : "requests"
         let tokens = usage.tokens.formatted()
-        return .result(dialog: "You made \(usage.requests) AiCoded \(noun) today, using \(tokens) tokens.")
+        return .result(dialog: "Today you made \(usage.requests) AiCoded \(noun), using \(tokens) tokens.")
     }
 }
 

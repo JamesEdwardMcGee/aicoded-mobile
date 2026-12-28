@@ -6,8 +6,8 @@ import WidgetKit
 
 // MARK: - Brand
 
-private let brandInk = Color(red: 0.094, green: 0.094, blue: 0.106)
-private let brandBlue = Color(red: 0.078, green: 0.388, blue: 1.0)
+let brandInk = Color(red: 0.094, green: 0.094, blue: 0.106)
+let brandBlue = Color(red: 0.078, green: 0.388, blue: 1.0)
 
 struct AiCodedOrb: View {
     var size: CGFloat = 32
@@ -38,7 +38,16 @@ struct AiCodedProvider: TimelineProvider {
                 AiCodedChatSummary(id: "sample-1", title: "Build a tip calculator", updatedAt: Date().timeIntervalSince1970 * 1000),
                 AiCodedChatSummary(id: "sample-2", title: "Fix the login form", updatedAt: Date().timeIntervalSince1970 * 1000),
             ],
-            usageToday: AiCodedUsageSummary(requests: 4, tokens: 12800),
+            usageToday: AiCodedUsageSummary(
+                requests: 4,
+                tokens: 12_800,
+                inputTokens: 8_200,
+                outputTokens: 4_600,
+                costUsd: 0.042,
+                topModel: "Test Model"
+            ),
+            today: AiCodedDigest(chats: 1, requests: 4, tokens: 12_800, items: ["Build a tip calculator"]),
+            week: AiCodedDigest(chats: 2, requests: 9, tokens: 41_000, items: ["Build a tip calculator", "Fix the login form"]),
             reminders: [],
             updatedAt: Date().timeIntervalSince1970 * 1000
         )
@@ -49,22 +58,26 @@ struct AiCodedProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (AiCodedEntry) -> Void) {
-        completion(AiCodedEntry(date: Date(), snapshot: context.isPreview ? sample() : AiCodedSharedStore.snapshot()))
+        let snapshot = context.isPreview ? sample() : widgetSnapshot(AiCodedSharedStore.snapshot())
+        completion(AiCodedEntry(date: Date(), snapshot: snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<AiCodedEntry>) -> Void) {
-        let entry = AiCodedEntry(date: Date(), snapshot: AiCodedSharedStore.snapshot())
-        let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
-        completion(Timeline(entries: [entry], policy: .after(next)))
+        let base = widgetSnapshot(AiCodedSharedStore.snapshot())
+        loadFreshUsage(fallback: base.usageToday) { usage in
+            let entry = AiCodedEntry(date: Date(), snapshot: applyingUsage(usage, to: base))
+            let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
+            completion(Timeline(entries: [entry], policy: .after(next)))
+        }
     }
 }
 
-private func chatURL(_ id: String) -> URL {
+func chatURL(_ id: String) -> URL {
     let safe = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
     return URL(string: "aicoded://chat/\(safe)") ?? URL(string: "aicoded://new")!
 }
 
-private func compactCount(_ value: Int) -> String {
+func compactCount(_ value: Int) -> String {
     switch value {
     case 1_000_000...:
         return String(format: "%.1fM", Double(value) / 1_000_000)
@@ -81,13 +94,44 @@ struct SmallWidgetView: View {
     let entry: AiCodedEntry
 
     var body: some View {
-        let latest = entry.snapshot.activeChatTitle ?? entry.snapshot.chats.first?.title
-        VStack(alignment: .leading, spacing: 8) {
+        let snapshot = entry.snapshot
+        let latest = snapshot.activeChatTitle ?? snapshot.chats.first?.title
+        let usage = snapshot.usageToday
+        let today = snapshot.today
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
                 AiCodedOrb(size: 24)
                 Text("AiCoded")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                Text("\(usage.requests) today")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(brandBlue)
+                    .lineLimit(1)
+            }
+            HStack(spacing: 4) {
+                Image(systemName: "chart.bar.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(brandBlue)
+                Text("\(compactCount(usage.tokens)) tokens")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                if let cost = formatCost(usage.costUsd) {
+                    Text("· \(cost)")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1)
+            if let item = today.cleanItems.first, item != latest {
+                HStack(spacing: 4) {
+                    Circle().fill(brandBlue).frame(width: 4, height: 4)
+                    Text("Today: \(item)")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
             Text(latest ?? "Ask anything")
@@ -127,10 +171,16 @@ struct MediumWidgetView: View {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 4)
-                Text("\(entry.snapshot.usageToday.requests) today · \(compactCount(entry.snapshot.usageToday.tokens)) tokens")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text("\(entry.snapshot.usageToday.requests) req · \(compactCount(entry.snapshot.usageToday.tokens)) tokens")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    Text("today · \(entry.snapshot.today.chats) \(entry.snapshot.today.chats == 1 ? "chat" : "chats")")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             if let latest {
                 Link(destination: chatURL(latest.id)) {
@@ -160,6 +210,21 @@ struct MediumWidgetView: View {
                     .foregroundStyle(.primary)
                     .lineLimit(2)
             }
+            HStack(spacing: 5) {
+                Image(systemName: "chart.bar.fill")
+                    .font(.system(size: 10))
+                    .foregroundStyle(brandBlue)
+                Text(todayLine(entry.snapshot))
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 2)
+                Text("7d: \(entry.snapshot.week.chats) \(entry.snapshot.week.chats == 1 ? "chat" : "chats")")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             if let reminder {
                 HStack(spacing: 5) {
                     Image(systemName: "bell")
@@ -183,6 +248,14 @@ struct MediumWidgetView: View {
                 quickLink("Applets", icon: "square.grid.2x2", url: "aicoded://applets", filled: false)
             }
         }
+    }
+
+    private func todayLine(_ snapshot: AiCodedSnapshot) -> String {
+        let usage = snapshot.usageToday
+        var parts = ["\(usage.requests) req · \(compactCount(usage.tokens)) tokens"]
+        if let cost = formatCost(usage.costUsd) { parts.append(cost) }
+        if !usage.topModel.isEmpty { parts.append(usage.topModel) }
+        return parts.joined(separator: " · ")
     }
 
     private func quickLink(_ title: String, icon: String, url: String, filled: Bool) -> some View {
@@ -223,14 +296,25 @@ struct LargeWidgetView: View {
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(entry.snapshot.usageToday.requests)")
-                        .font(.system(size: 15, weight: .semibold))
+                    Text("\(entry.snapshot.usageToday.requests) req today")
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(.primary)
-                    Text("\(compactCount(entry.snapshot.usageToday.tokens)) tokens today")
+                    Text(usageSubtitle(entry.snapshot))
                         .font(.system(size: 9.5))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             }
+
+            HStack(alignment: .top, spacing: 10) {
+                largeMetric("Requests", "\(entry.snapshot.usageToday.requests)", tint: .primary)
+                largeMetric("Tokens", compactCount(entry.snapshot.usageToday.tokens), tint: .primary)
+                largeMetric("Cost", formatCost(entry.snapshot.usageToday.costUsd) ?? "—", tint: brandBlue)
+                largeMetric("7-day chats", "\(entry.snapshot.week.chats)", tint: .primary)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
 
             HStack(spacing: 6) {
                 quickLink("New chat", icon: "plus", url: "aicoded://new", filled: true)
@@ -267,6 +351,10 @@ struct LargeWidgetView: View {
                                     .foregroundStyle(.primary)
                                     .lineLimit(1)
                                 Spacer(minLength: 0)
+                                Text(Date(timeIntervalSince1970: chat.updatedAt / 1000), style: .relative)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 9.5, weight: .semibold))
                                     .foregroundStyle(.tertiary)
@@ -308,6 +396,29 @@ struct LargeWidgetView: View {
         }
     }
 
+    private func usageSubtitle(_ snapshot: AiCodedSnapshot) -> String {
+        var parts = ["\(compactCount(snapshot.usageToday.tokens)) tokens"]
+        if let cost = formatCost(snapshot.usageToday.costUsd) { parts.append(cost) }
+        if !snapshot.usageToday.topModel.isEmpty { parts.append(snapshot.usageToday.topModel) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func largeMetric(_ label: String, _ value: String, tint: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(label.uppercased())
+                .font(.system(size: 8, weight: .bold))
+                .tracking(0.5)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func quickLink(_ title: String, icon: String, url: String, filled: Bool) -> some View {
         Link(destination: URL(string: url)!) {
             HStack(spacing: 4) {
@@ -347,13 +458,18 @@ struct AccessoryRectangularView: View {
         HStack(spacing: 7) {
             AiCodedOrb(size: 26)
             VStack(alignment: .leading, spacing: 0) {
-                Text("AiCoded")
-                    .font(.system(size: 12, weight: .semibold))
+                Text("AiCoded · \(entry.snapshot.usageToday.requests) req today")
+                    .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.primary)
+                    .lineLimit(1)
                 Text(entry.snapshot.activeChatTitle ?? entry.snapshot.chats.first?.title ?? "Ask anything")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .lineLimit(1)
+                Text("\(compactCount(entry.snapshot.usageToday.tokens)) tokens · \(entry.snapshot.today.chats) \(entry.snapshot.today.chats == 1 ? "chat" : "chats") today")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             Spacer(minLength: 0)
         }
@@ -1062,7 +1178,14 @@ struct UsageWidgetProvider: TimelineProvider {
     private func sample() -> AiCodedSnapshot {
         AiCodedSnapshot(
             chats: [AiCodedChatSummary(id: "sample-1", title: "Build a tip calculator", updatedAt: Date().timeIntervalSince1970 * 1000)],
-            usageToday: AiCodedUsageSummary(requests: 6, tokens: 48_200),
+            usageToday: AiCodedUsageSummary(
+                requests: 6,
+                tokens: 48_200,
+                inputTokens: 31_000,
+                outputTokens: 17_200,
+                costUsd: 0.184,
+                topModel: "Test Model"
+            ),
             reminders: [],
             updatedAt: Date().timeIntervalSince1970 * 1000
         )
@@ -1102,12 +1225,26 @@ struct UsageWidgetProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<UsageEntry>) -> Void) {
-        let snapshot = AiCodedSharedStore.snapshot()
-        let fallback = AiCodedLiveClient.cached() ?? snapshot.live?.normalized()
+        let base = widgetSnapshot(AiCodedSharedStore.snapshot())
+        let fallback = AiCodedLiveClient.cached() ?? base.live?.normalized()
+        let group = DispatchGroup()
+        var latestUsage = base.usageToday
+        var latestLive = fallback
+        group.enter()
+        loadFreshUsage(fallback: base.usageToday) { usage in
+            latestUsage = usage
+            group.leave()
+        }
+        group.enter()
         loadLiveStatus(fallback: fallback) { live in
-            let entry = UsageEntry(date: Date(), snapshot: snapshot, live: live)
+            latestLive = live
+            group.leave()
+        }
+        group.notify(queue: .main) {
+            let snapshot = applyingUsage(latestUsage, to: base)
+            let entry = UsageEntry(date: Date(), snapshot: snapshot, live: latestLive)
             // Both live widgets refresh about every 45 s while an agent runs.
-            let delay: TimeInterval = (live?.isRunning ?? false) ? 45 : 15 * 60
+            let delay: TimeInterval = (latestLive?.isRunning ?? false) ? 45 : 15 * 60
             completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(delay))))
         }
     }
@@ -1122,49 +1259,101 @@ struct UsageSmallWidgetView: View {
     let entry: UsageEntry
 
     var body: some View {
-        let requests = entry.snapshot.usageToday.requests
-        let tokens = entry.snapshot.usageToday.tokens
+        let usage = entry.snapshot.usageToday
         let percent = usagePercent(entry.live)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 7) {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
                 AiCodedOrb(size: 20)
                 Text("TODAY")
                     .font(.system(size: 9.5, weight: .bold))
                     .tracking(0.8)
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-            }
-            Text("\(requests)")
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-                .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-            Text(requests == 1 ? "request" : "requests")
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.secondary)
-            Spacer(minLength: 0)
-            VStack(alignment: .leading, spacing: 4) {
-                Text("\(compactCount(tokens)) tokens")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.primary)
-                if entry.live != nil {
-                    AgentContextBar(percent: percent, height: 5, tint: brandBlue, track: Color(.systemGray5))
-                    HStack(spacing: 4) {
-                        Text("\(percent)% context")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.primary)
-                        Spacer(minLength: 0)
-                        Text(entry.live?.isRunning == true ? "Live" : (entry.live?.stateLabel ?? "Idle"))
-                            .font(.system(size: 9.5, weight: .medium))
-                            .foregroundStyle(.secondary)
+                if entry.live?.isRunning == true {
+                    HStack(spacing: 3) {
+                        Circle().fill(brandBlue).frame(width: 5, height: 5)
+                        Text("Live")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(brandBlue)
                     }
-                } else {
-                    Text("No context data yet")
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
                 }
             }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text("\(usage.requests)")
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(usage.requests == 1 ? "request" : "requests")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 4) {
+                Text(compactCount(usage.tokens))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.primary)
+                Text("tokens")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            Text("in \(compactCount(usage.inputTokens)) · out \(compactCount(usage.outputTokens))")
+                .font(.system(size: 9.5, weight: .medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+            if let cost = formatCost(usage.costUsd) {
+                Text(cost)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            } else if !usage.topModel.isEmpty {
+                Text(usage.topModel)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if let live = entry.live {
+                AgentContextBar(percent: percent, height: 4, tint: brandBlue, track: Color(.systemGray5))
+                HStack(spacing: 4) {
+                    Text("\(percent)% context")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                    Text(live.isRunning ? "Working" : live.stateLabel)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            } else {
+                Text("All devices · resets at midnight")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
         }
+    }
+}
+
+private struct UsageMetric: View {
+    let label: String
+    let value: String
+    let tint: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label.uppercased())
+                .font(.system(size: 8.5, weight: .bold))
+                .tracking(0.6)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(tint)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -1172,72 +1361,74 @@ struct UsageMediumWidgetView: View {
     let entry: UsageEntry
 
     var body: some View {
-        let requests = entry.snapshot.usageToday.requests
-        let tokens = entry.snapshot.usageToday.tokens
+        let usage = entry.snapshot.usageToday
         let percent = usagePercent(entry.live)
-        VStack(alignment: .leading, spacing: 9) {
+        let cost = formatCost(usage.costUsd) ?? "\(percent)%"
+        let costLabel = formatCost(usage.costUsd) == nil ? "Context" : "Cost"
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
                 AiCodedOrb(size: 22)
-                Text("AiCoded Today")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.primary)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Today’s Usage")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text("All devices on your account")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                }
                 Spacer(minLength: 4)
-                Text("Today")
-                    .font(.system(size: 10.5, weight: .medium))
+                if entry.live?.isRunning == true {
+                    HStack(spacing: 4) {
+                        Circle().fill(brandBlue).frame(width: 5, height: 5)
+                        Text("Live")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(brandBlue)
+                    }
+                }
+            }
+            HStack(alignment: .top, spacing: 10) {
+                UsageMetric(label: "Requests", value: "\(usage.requests)", tint: .primary)
+                UsageMetric(label: "Tokens", value: compactCount(usage.tokens), tint: .primary)
+                UsageMetric(label: costLabel, value: cost, tint: brandBlue)
+            }
+            HStack(spacing: 5) {
+                Text("In \(compactCount(usage.inputTokens)) · Out \(compactCount(usage.outputTokens))")
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 14) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("\(requests)")
-                        .font(.system(size: 26, weight: .bold, design: .rounded))
-                        .foregroundStyle(.primary)
-                    Text(requests == 1 ? "request" : "requests")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(compactCount(tokens))
-                        .font(.system(size: 20, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.primary)
-                    Text("tokens")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
+                    .lineLimit(1)
                 Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("\(percent)%")
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
-                        .foregroundStyle(brandBlue)
-                    Text("context")
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                if !usage.topModel.isEmpty {
+                    Text(usage.topModel)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
                 }
             }
-            AgentContextBar(percent: percent, height: 6, tint: brandBlue, track: Color(.systemGray5))
+            AgentContextBar(percent: percent, height: 5, tint: brandBlue, track: Color(.systemGray5))
             HStack(spacing: 6) {
                 if let live = entry.live, live.isRunning {
                     Image(systemName: "bolt.fill")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(brandBlue)
                     Text(live.titleText)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                 } else {
-                    Text(entry.live?.stateLabel == "Offline" ? "Agent offline" : "Ask AiCoded to start a task")
-                        .font(.system(size: 11, weight: .medium))
+                    Text(entry.live == nil ? "Start a chat to see live context" : "No task is running")
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
                 Link(destination: URL(string: "aicoded://new")!) {
                     HStack(spacing: 4) {
-                        Image(systemName: "plus").font(.system(size: 9.5, weight: .semibold))
-                        Text("New chat").font(.system(size: 10.5, weight: .semibold))
+                        Image(systemName: "plus").font(.system(size: 9, weight: .semibold))
+                        Text("New chat").font(.system(size: 10, weight: .semibold))
                     }
                     .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
                     .background(brandBlue, in: Capsule())
                 }
             }
@@ -1246,17 +1437,141 @@ struct UsageMediumWidgetView: View {
     }
 }
 
+struct UsageLargeWidgetView: View {
+    let entry: UsageEntry
+
+    private var todayText: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_GB")
+        formatter.dateFormat = "EEEE d MMMM"
+        return formatter.string(from: entry.date)
+    }
+
+    var body: some View {
+        let usage = entry.snapshot.usageToday
+        let percent = usagePercent(entry.live)
+        let cost = formatCost(usage.costUsd) ?? "—"
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                AiCodedOrb(size: 26)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Today’s Usage")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.primary)
+                    Text(todayText)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(compactCount(usage.tokens))
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                        .foregroundStyle(.primary)
+                    Text(usage.tokens == 1 ? "token today" : "tokens today")
+                        .font(.system(size: 9.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("\(usage.requests)")
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                    .foregroundStyle(.primary)
+                Text(usage.requests == 1 ? "request today" : "requests today")
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+
+            HStack(alignment: .top, spacing: 10) {
+                UsageMetric(label: "Input tokens", value: compactCount(usage.inputTokens), tint: .primary)
+                UsageMetric(label: "Output tokens", value: compactCount(usage.outputTokens), tint: .primary)
+                UsageMetric(label: "Cost", value: cost, tint: brandBlue)
+            }
+            .padding(10)
+            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+
+            HStack(spacing: 5) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Text(usage.topModel.isEmpty ? "No model used yet today" : usage.topModel)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Text("Top model")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Text("CURRENT TASK")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .tracking(0.7)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 4)
+                    Text("\(percent)% context")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(brandBlue)
+                }
+                AgentContextBar(percent: percent, height: 6, tint: brandBlue, track: Color(.systemGray5))
+                if let live = entry.live {
+                    Text(live.isRunning ? live.titleText : live.stateLabel)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                } else {
+                    Text("Start a chat to see live task context here.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 5) {
+                Image(systemName: "checkmark.circle")
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(.secondary)
+                Text("Totals from every device · resets at midnight")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Link(destination: URL(string: "aicoded://new")!) {
+                    Text("New chat")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(brandBlue, in: Capsule())
+                }
+            }
+        }
+    }
+}
+
 struct UsageCircularView: View {
     let entry: UsageEntry
 
     var body: some View {
-        Gauge(value: Double(usagePercent(entry.live)), in: 0...100) {
-            Image(systemName: "chart.bar.fill")
-        } currentValueLabel: {
-            Text("\(usagePercent(entry.live))%")
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
+        let requests = entry.snapshot.usageToday.requests
+        ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 0) {
+                Text("\(requests)")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                Text(requests == 1 ? "req today" : "reqs today")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
         }
-        .gaugeStyle(.accessoryCircularCapacity)
     }
 }
 
@@ -1264,19 +1579,19 @@ struct UsageRectangularView: View {
     let entry: UsageEntry
 
     var body: some View {
-        let requests = entry.snapshot.usageToday.requests
-        let tokens = entry.snapshot.usageToday.tokens
-        let percent = usagePercent(entry.live)
+        let usage = entry.snapshot.usageToday
+        let detail = usageModelLine(usage)
         HStack(spacing: 7) {
             AiCodedOrb(size: 24)
             VStack(alignment: .leading, spacing: 0) {
                 Text("AiCoded Today")
                     .font(.system(size: 11, weight: .semibold))
-                Text("\(requests) \(requests == 1 ? "request" : "requests") · \(compactCount(tokens)) tokens")
-                    .font(.system(size: 11))
-                    .lineLimit(1)
-                Text("\(percent)% context")
+                Text("\(usage.requests) \(usage.requests == 1 ? "request" : "requests") · \(compactCount(usage.tokens)) tokens")
                     .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(1)
+                Text(detail.isEmpty ? "Total for all your devices" : detail)
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
@@ -1288,8 +1603,8 @@ struct UsageInlineView: View {
     let entry: UsageEntry
 
     var body: some View {
-        let requests = entry.snapshot.usageToday.requests
-        Label("\(requests) \(requests == 1 ? "request" : "requests") today", systemImage: "chart.bar.fill")
+        let usage = entry.snapshot.usageToday
+        Label("\(usage.requests) \(usage.requests == 1 ? "req" : "reqs") · \(compactCount(usage.tokens)) tokens today", systemImage: "chart.bar.fill")
     }
 }
 
@@ -1308,6 +1623,8 @@ struct UsageWidgetEntryView: View {
                 UsageSmallWidgetView(entry: entry).padding(14)
             case .systemMedium:
                 UsageMediumWidgetView(entry: entry).padding(14)
+            case .systemLarge:
+                UsageLargeWidgetView(entry: entry).padding(16)
             case .accessoryCircular:
                 UsageCircularView(entry: entry)
             case .accessoryRectangular:
@@ -1336,11 +1653,12 @@ struct AiCodedUsageWidget: Widget {
         StaticConfiguration(kind: kind, provider: UsageWidgetProvider()) { entry in
             UsageWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("Today & Context")
-        .description("Today’s requests and tokens, plus the context % of your current task.")
+        .configurationDisplayName("Today’s Usage")
+        .description("Your total requests, tokens and cost for today across every device, plus live context.")
         .supportedFamilies([
             .systemSmall,
             .systemMedium,
+            .systemLarge,
             .accessoryCircular,
             .accessoryRectangular,
             .accessoryInline,
@@ -1597,28 +1915,8 @@ struct AiCodedLiveActivity: Widget {
 
 
 // MARK: - Control Center (iOS 18 and later)
-
-@available(iOS 18.0, *)
-struct NewChatControlIntent: AppIntent {
-    static var title: LocalizedStringResource = "New Chat in AiCoded"
-    static var openAppWhenRun: Bool { true }
-
-    func perform() async throws -> some IntentResult {
-        AiCodedSharedStore.savePendingAction("new")
-        return .result()
-    }
-}
-
-@available(iOS 18.0, *)
-struct AskAiCodedControlIntent: AppIntent {
-    static var title: LocalizedStringResource = "Ask AiCoded"
-    static var openAppWhenRun: Bool { true }
-
-    func perform() async throws -> some IntentResult {
-        AiCodedSharedStore.savePendingAction("ask")
-        return .result()
-    }
-}
+// NewChatControlIntent and AskAiCodedControlIntent live in ControlIntents.swift,
+// which is compiled into both the app and widget extension targets.
 
 @available(iOS 18.0, *)
 struct NewChatControl: ControlWidget {
@@ -1652,8 +1950,10 @@ struct AskAiCodedControl: ControlWidget {
 struct AiCodedWidgetsBundle: WidgetBundle {
     var body: some Widget {
         AiCodedAgentWidget()
-        AiCodedWidget()
         AiCodedUsageWidget()
+        AiCodedSummaryWidget()
+        AiCodedPromptWidget()
+        AiCodedWidget()
         AiCodedLiveActivity()
         if #available(iOS 18.0, *) {
             NewChatControl()

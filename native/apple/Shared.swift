@@ -38,8 +38,77 @@ struct AiCodedChatSummary: Codable, Hashable, Identifiable {
 }
 
 struct AiCodedUsageSummary: Codable, Hashable {
-    let requests: Int
-    let tokens: Int
+    var requests: Int
+    var tokens: Int
+    var inputTokens: Int
+    var outputTokens: Int
+    var costUsd: Double?
+    var topModel: String
+
+    enum CodingKeys: String, CodingKey {
+        case requests, tokens, inputTokens, outputTokens, costUsd, topModel
+    }
+
+    init(
+        requests: Int = 0,
+        tokens: Int = 0,
+        inputTokens: Int = 0,
+        outputTokens: Int = 0,
+        costUsd: Double? = nil,
+        topModel: String = ""
+    ) {
+        self.requests = requests
+        self.tokens = tokens
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.costUsd = costUsd
+        self.topModel = topModel
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        requests = try c.decodeIfPresent(Int.self, forKey: .requests) ?? 0
+        tokens = try c.decodeIfPresent(Int.self, forKey: .tokens) ?? 0
+        inputTokens = try c.decodeIfPresent(Int.self, forKey: .inputTokens) ?? 0
+        outputTokens = try c.decodeIfPresent(Int.self, forKey: .outputTokens) ?? 0
+        costUsd = try c.decodeIfPresent(Double.self, forKey: .costUsd)
+        topModel = try c.decodeIfPresent(String.self, forKey: .topModel) ?? ""
+    }
+
+    var isEmpty: Bool { requests == 0 && tokens == 0 }
+}
+
+/// What was worked on in a period (today or the last seven days).
+struct AiCodedDigest: Codable, Hashable {
+    var chats: Int
+    var requests: Int
+    var tokens: Int
+    var items: [String]
+
+    enum CodingKeys: String, CodingKey {
+        case chats, requests, tokens, items
+    }
+
+    init(chats: Int = 0, requests: Int = 0, tokens: Int = 0, items: [String] = []) {
+        self.chats = chats
+        self.requests = requests
+        self.tokens = tokens
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        chats = try c.decodeIfPresent(Int.self, forKey: .chats) ?? 0
+        requests = try c.decodeIfPresent(Int.self, forKey: .requests) ?? 0
+        tokens = try c.decodeIfPresent(Int.self, forKey: .tokens) ?? 0
+        items = try c.decodeIfPresent([String].self, forKey: .items) ?? []
+    }
+
+    var cleanItems: [String] {
+        items
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
 }
 
 struct AiCodedReminder: Codable, Hashable, Identifiable {
@@ -272,6 +341,12 @@ enum AiCodedTime {
             return "\(value)"
         }
     }
+
+    /// Local calendar day key such as 2026-12-28.
+    static func dayKey(_ date: Date = Date()) -> String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
 }
 
 /// Reads live status and asks the running agent to stop. The device token is
@@ -287,6 +362,16 @@ enum AiCodedLiveClient {
     private struct LiveStopResponse: Decodable {
         let ok: Bool?
         let stopped: Bool?
+    }
+
+    private struct UsagePublicResponse: Decodable {
+        let ok: Bool?
+        let usage: AiCodedUsageSummary?
+    }
+
+    private struct QuickAskResponse: Decodable {
+        let ok: Bool?
+        let answer: String?
     }
 
     static func cached() -> AiCodedLiveStatus? {
@@ -370,6 +455,90 @@ enum AiCodedLiveClient {
             stop { continuation.resume(returning: $0) }
         }
     }
+
+    /// Today's total usage from every device on the account.
+    static func fetchUsage(date: String, completion: @escaping (AiCodedUsageSummary?) -> Void) {
+        let token = AiCodedSharedStore.liveToken().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty,
+              var components = URLComponents(string: baseURL)
+        else {
+            DispatchQueue.main.async { completion(nil) }
+            return
+        }
+        components.queryItems = [
+            URLQueryItem(name: "op", value: "usage-public"),
+            URLQueryItem(name: "date", value: date),
+        ]
+        guard let url = components.url else {
+            DispatchQueue.main.async { completion(nil) }
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/json", forHTTPHeaderField: "accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            var result: AiCodedUsageSummary?
+            if let data,
+               let http = response as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode),
+               let decoded = try? JSONDecoder().decode(UsagePublicResponse.self, from: data),
+               decoded.ok != false,
+               let usage = decoded.usage {
+                result = usage
+            }
+            DispatchQueue.main.async { completion(result) }
+        }.resume()
+    }
+
+    static func fetchUsageAsync(date: String) async -> AiCodedUsageSummary? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<AiCodedUsageSummary?, Never>) in
+            fetchUsage(date: date) { continuation.resume(returning: $0) }
+        }
+    }
+
+    /// Ask AiCoded a short question from Siri. The answer is returned without opening the app.
+    static func quickAsk(prompt: String, completion: @escaping (String?) -> Void) {
+        let token = AiCodedSharedStore.liveToken().trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !token.isEmpty, var components = URLComponents(string: baseURL) else {
+            DispatchQueue.main.async { completion(nil) }
+            return
+        }
+        components.queryItems = [URLQueryItem(name: "op", value: "quick-ask")]
+        guard let url = components.url else {
+            DispatchQueue.main.async { completion(nil) }
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.setValue("application/json", forHTTPHeaderField: "accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["prompt": prompt])
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            var answer: String?
+            if let data,
+               let http = response as? HTTPURLResponse,
+               (200..<300).contains(http.statusCode),
+               let decoded = try? JSONDecoder().decode(QuickAskResponse.self, from: data),
+               decoded.ok != false,
+               let text = decoded.answer?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !text.isEmpty {
+                answer = text
+            }
+            DispatchQueue.main.async { completion(answer) }
+        }.resume()
+    }
+
+    static func quickAskAsync(prompt: String) async -> String? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
+            quickAsk(prompt: prompt) { continuation.resume(returning: $0) }
+        }
+    }
 }
 
 struct AiCodedSnapshot: Codable, Hashable {
@@ -377,19 +546,23 @@ struct AiCodedSnapshot: Codable, Hashable {
     var activeChatId: String?
     var activeChatTitle: String?
     var usageToday: AiCodedUsageSummary
+    var today: AiCodedDigest
+    var week: AiCodedDigest
     var reminders: [AiCodedReminder]
     var live: AiCodedLiveStatus?
     var updatedAt: Double
 
     enum CodingKeys: String, CodingKey {
-        case chats, activeChatId, activeChatTitle, usageToday, reminders, live, updatedAt
+        case chats, activeChatId, activeChatTitle, usageToday, today, week, reminders, live, updatedAt
     }
 
     init(
         chats: [AiCodedChatSummary] = [],
         activeChatId: String? = nil,
         activeChatTitle: String? = nil,
-        usageToday: AiCodedUsageSummary = AiCodedUsageSummary(requests: 0, tokens: 0),
+        usageToday: AiCodedUsageSummary = AiCodedUsageSummary(),
+        today: AiCodedDigest = AiCodedDigest(),
+        week: AiCodedDigest = AiCodedDigest(),
         reminders: [AiCodedReminder] = [],
         live: AiCodedLiveStatus? = nil,
         updatedAt: Double = 0
@@ -398,6 +571,8 @@ struct AiCodedSnapshot: Codable, Hashable {
         self.activeChatId = activeChatId
         self.activeChatTitle = activeChatTitle
         self.usageToday = usageToday
+        self.today = today
+        self.week = week
         self.reminders = reminders
         self.live = live
         self.updatedAt = updatedAt
@@ -408,7 +583,9 @@ struct AiCodedSnapshot: Codable, Hashable {
         chats = try c.decodeIfPresent([AiCodedChatSummary].self, forKey: .chats) ?? []
         activeChatId = try c.decodeIfPresent(String.self, forKey: .activeChatId)
         activeChatTitle = try c.decodeIfPresent(String.self, forKey: .activeChatTitle)
-        usageToday = try c.decodeIfPresent(AiCodedUsageSummary.self, forKey: .usageToday) ?? AiCodedUsageSummary(requests: 0, tokens: 0)
+        usageToday = try c.decodeIfPresent(AiCodedUsageSummary.self, forKey: .usageToday) ?? AiCodedUsageSummary()
+        today = try c.decodeIfPresent(AiCodedDigest.self, forKey: .today) ?? AiCodedDigest()
+        week = try c.decodeIfPresent(AiCodedDigest.self, forKey: .week) ?? AiCodedDigest()
         reminders = try c.decodeIfPresent([AiCodedReminder].self, forKey: .reminders) ?? []
         live = try c.decodeIfPresent(AiCodedLiveStatus.self, forKey: .live)
         updatedAt = try c.decodeIfPresent(Double.self, forKey: .updatedAt) ?? 0

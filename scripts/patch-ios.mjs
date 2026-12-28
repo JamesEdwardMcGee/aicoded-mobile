@@ -56,10 +56,12 @@ write(path.join(APP_DIR, 'Apple', 'Shared.swift'), read('Shared.swift'))
 write(path.join(APP_DIR, 'Apple', 'LiveActivityAttributes.swift'), read('LiveActivityAttributes.swift'))
 write(path.join(APP_DIR, 'Apple', 'AppleFeaturesPlugin.swift'), read('AppleFeaturesPlugin.swift'))
 write(path.join(APP_DIR, 'Apple', 'AppIntents.swift'), read('AppIntents.swift'))
+write(path.join(APP_DIR, 'Apple', 'ControlIntents.swift'), read('ControlIntents.swift'))
 write(path.join(APP_DIR, 'App.swift'), read('App.swift'))
 write(path.join(APP_DIR, 'CapacitorView.swift'), read('CapacitorView.swift'))
 
 write(path.join(WIDGETS_DIR, 'AiCodedWidgets.swift'), read('AiCodedWidgets.swift'))
+write(path.join(WIDGETS_DIR, 'AiCodedMoreWidgets.swift'), read('AiCodedMoreWidgets.swift'))
 write(path.join(SHARE_DIR, 'ShareViewController.swift'), read('ShareViewController.swift'))
 
 const plistHeader = `<?xml version="1.0" encoding="UTF-8"?>
@@ -264,8 +266,10 @@ if (!pbx.includes(MARKER)) {
     activity: fileRef('LiveActivityAttributes.swift', 'LiveActivityAttributes.swift'),
     plugin: fileRef('AppleFeaturesPlugin.swift', 'AppleFeaturesPlugin.swift'),
     intents: fileRef('AppIntents.swift', 'AppIntents.swift'),
+    controls: fileRef('ControlIntents.swift', 'ControlIntents.swift'),
     appEntitlements: fileRef('App.entitlements', 'App.entitlements', 'text.plist.entitlements'),
     widgetsSwift: fileRef('AiCodedWidgets.swift', 'AiCodedWidgets.swift'),
+    moreWidgetsSwift: fileRef('AiCodedMoreWidgets.swift', 'AiCodedMoreWidgets.swift'),
     widgetsInfo: fileRef('widgets:Info.plist', 'Info.plist', 'text.plist.xml'),
     widgetsEntitlements: fileRef('AiCodedWidgets.entitlements', 'AiCodedWidgets.entitlements', 'text.plist.entitlements'),
     shareSwift: fileRef('ShareViewController.swift', 'ShareViewController.swift'),
@@ -287,9 +291,12 @@ if (!pbx.includes(MARKER)) {
     ['app:LiveActivityAttributes.swift', files.activity.id, 'LiveActivityAttributes.swift'],
     ['app:AppleFeaturesPlugin.swift', files.plugin.id, 'AppleFeaturesPlugin.swift'],
     ['app:AppIntents.swift', files.intents.id, 'AppIntents.swift'],
+    ['app:ControlIntents.swift', files.controls.id, 'ControlIntents.swift'],
   ]
   const widgetSources = [
     ['widgets:AiCodedWidgets.swift', files.widgetsSwift.id, 'AiCodedWidgets.swift'],
+    ['widgets:AiCodedMoreWidgets.swift', files.moreWidgetsSwift.id, 'AiCodedMoreWidgets.swift'],
+    ['widgets:ControlIntents.swift', files.controls.id, 'ControlIntents.swift'],
     ['widgets:Shared.swift', files.shared.id, 'Shared.swift'],
     ['widgets:LiveActivityAttributes.swift', files.activity.id, 'LiveActivityAttributes.swift'],
   ]
@@ -330,6 +337,7 @@ ${pathValue ? `\t\t\tpath = ${pathValue};\n` : `\t\t\tname = ${name};\n`}\t\t\ts
         [files.activity.id, 'LiveActivityAttributes.swift'],
         [files.plugin.id, 'AppleFeaturesPlugin.swift'],
         [files.intents.id, 'AppIntents.swift'],
+        [files.controls.id, 'ControlIntents.swift'],
       ],
       'Apple'
     ) +
@@ -338,6 +346,7 @@ ${pathValue ? `\t\t\tpath = ${pathValue};\n` : `\t\t\tname = ${name};\n`}\t\t\ts
       'AiCodedWidgets',
       [
         [files.widgetsSwift.id, 'AiCodedWidgets.swift'],
+        [files.moreWidgetsSwift.id, 'AiCodedMoreWidgets.swift'],
         [files.widgetsInfo.id, 'Info.plist'],
         [files.widgetsEntitlements.id, 'AiCodedWidgets.entitlements'],
       ],
@@ -704,8 +713,10 @@ for (const [label, file] of [
   ['Widget Info.plist', path.join(WIDGETS_DIR, 'Info.plist')],
   ['Share Info.plist', path.join(SHARE_DIR, 'Info.plist')],
   ['AppIntents.swift', path.join(APP_DIR, 'Apple', 'AppIntents.swift')],
+  ['ControlIntents.swift', path.join(APP_DIR, 'Apple', 'ControlIntents.swift')],
   ['AppleFeaturesPlugin.swift', path.join(APP_DIR, 'Apple', 'AppleFeaturesPlugin.swift')],
   ['AiCodedWidgets.swift', path.join(WIDGETS_DIR, 'AiCodedWidgets.swift')],
+  ['AiCodedMoreWidgets.swift', path.join(WIDGETS_DIR, 'AiCodedMoreWidgets.swift')],
   ['ShareViewController.swift', path.join(SHARE_DIR, 'ShareViewController.swift')],
 ]) {
   if (!fs.existsSync(file)) {
@@ -727,7 +738,9 @@ const pbxChecks = [
   ['share entitlements', /CODE_SIGN_ENTITLEMENTS = AiCodedShare\/AiCodedShare\.entitlements;/],
   ['iOS 17 deployment target', /IPHONEOS_DEPLOYMENT_TARGET = 17\.0;/],
   ['AppIntents in sources', /AppleFeaturesPlugin\.swift in Sources/],
+  ['Control intents in sources', /ControlIntents\.swift in Sources/],
   ['Widget sources', /AiCodedWidgets\.swift in Sources/],
+  ['More widget sources', /AiCodedMoreWidgets\.swift in Sources/],
   ['Share sources', /ShareViewController\.swift in Sources/],
 ]
 for (const [label, re] of pbxChecks) {

@@ -70,6 +70,31 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
         return AiCodedLiveStatus.from(dictionary: obj)
     }
 
+    private func parseUsage(_ raw: JSValue?) -> AiCodedUsageSummary {
+        guard let obj = raw as? JSObject else { return AiCodedUsageSummary() }
+        let cost = number(obj["costUsd"])
+        return AiCodedUsageSummary(
+            requests: Int(number(obj["requests"])),
+            tokens: Int(number(obj["tokens"])),
+            inputTokens: Int(number(obj["inputTokens"])),
+            outputTokens: Int(number(obj["outputTokens"])),
+            costUsd: cost > 0 ? cost : nil,
+            topModel: (obj["topModel"] as? String) ?? ""
+        )
+    }
+
+    private func parseDigest(_ raw: Any?) -> AiCodedDigest {
+        guard let obj = raw as? JSObject else { return AiCodedDigest() }
+        let rawItems = (obj["items"] as? JSArray) ?? []
+        let items = rawItems.compactMap { $0 as? String }.prefix(8)
+        return AiCodedDigest(
+            chats: Int(number(obj["chats"])),
+            requests: Int(number(obj["requests"])),
+            tokens: Int(number(obj["tokens"])),
+            items: Array(items)
+        )
+    }
+
     /// Index chat titles in Spotlight. Tapping a result opens aicoded://chat/<id>.
     private func indexChats(_ chats: [AiCodedChatSummary]) {
         let items: [CSSearchableItem] = chats.prefix(12).map { chat in
@@ -97,15 +122,13 @@ public class AppleFeaturesPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func syncSnapshot(_ call: CAPPluginCall) {
         let obj = call.getObject("snapshot") ?? [:]
         let chats = parseChats(obj["chats"])
-        let usage = obj["usageToday"] as? JSObject ?? [:]
         let snapshot = AiCodedSnapshot(
             chats: chats,
             activeChatId: obj["activeChatId"] as? String,
             activeChatTitle: obj["activeChatTitle"] as? String,
-            usageToday: AiCodedUsageSummary(
-                requests: Int(number(usage["requests"])),
-                tokens: Int(number(usage["tokens"]))
-            ),
+            usageToday: parseUsage(obj["usageToday"]),
+            today: parseDigest(obj["today"]),
+            week: parseDigest(obj["week"]),
             reminders: parseReminders(obj["reminders"]),
             live: parseLive(obj["live"]),
             updatedAt: Date().timeIntervalSince1970 * 1000
