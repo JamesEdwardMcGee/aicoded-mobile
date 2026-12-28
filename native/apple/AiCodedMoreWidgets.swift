@@ -43,9 +43,13 @@ func widgetSnapshot(_ snapshot: AiCodedSnapshot) -> AiCodedSnapshot {
 /// instead of flashing zero when the server record is still empty.
 func applyingUsage(_ usage: AiCodedUsageSummary, to snapshot: AiCodedSnapshot) -> AiCodedSnapshot {
     var copy = snapshot
-    if usage.isEmpty && !copy.usageToday.isEmpty {
-        copy.today.requests = copy.usageToday.requests
-        copy.today.tokens = copy.usageToday.tokens
+    let local = copy.usageToday
+    // If the server has a lower total than this fresh device (its latest
+    // publish may still be in flight), keep the local total until they agree.
+    let serverCoversLocal = !usage.isEmpty && usage.requests >= local.requests && usage.tokens >= local.tokens
+    if !serverCoversLocal && !local.isEmpty {
+        copy.today.requests = local.requests
+        copy.today.tokens = local.tokens
         return copy
     }
     copy.usageToday = usage
@@ -388,7 +392,7 @@ struct SummaryLargeWidgetView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-            } else if let model = usageModelLine(usage).split(separator: " · ").last {
+            } else if let model = usageModelLine(usage).components(separatedBy: " · ").last {
                 Text(String(model))
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -527,27 +531,68 @@ private func askPromptURL(_ prompt: String) -> URL {
     return components?.url ?? URL(string: "aicoded://new")!
 }
 
+/// Preset questions that need the account's recent chat titles carry them in the
+/// prompt, because a new chat does not automatically know about other chats.
+private func presetPrompt(_ preset: AiCodedPromptPreset, snapshot: AiCodedSnapshot) -> String {
+    let today = Array(snapshot.today.cleanItems.prefix(4))
+    let week = Array(snapshot.week.cleanItems.prefix(5))
+    switch preset.id {
+    case "today":
+        guard !today.isEmpty else {
+            return "I have not logged any AiCoded chats today yet. Help me plan what to work on today."
+        }
+        return "Here is what I worked on today in AiCoded: \(today.joined(separator: "; ")). Summarise what I did and suggest the next step."
+    case "week":
+        guard !week.isEmpty else {
+            return "I have not logged any AiCoded chats in the last seven days yet. Help me plan this week."
+        }
+        return "Here is what I worked on in the last 7 days in AiCoded: \(week.joined(separator: "; ")). Summarise my week and suggest what to focus on next."
+    case "next":
+        let recent = !today.isEmpty ? today : week
+        guard !recent.isEmpty else {
+            return "I have not logged any AiCoded chats recently. What should I focus on next?"
+        }
+        return "Recent AiCoded work: \(recent.joined(separator: "; ")). What should I focus on next?"
+    default:
+        return preset.prompt
+    }
+}
+
 struct PromptEntry: TimelineEntry {
     let date: Date
+    let snapshot: AiCodedSnapshot
 }
 
 struct PromptWidgetProvider: TimelineProvider {
+    private func sample() -> AiCodedSnapshot {
+        let now = Date().timeIntervalSince1970 * 1000
+        return AiCodedSnapshot(
+            usageToday: AiCodedUsageSummary(requests: 3, tokens: 8_200),
+            today: AiCodedDigest(chats: 1, requests: 3, tokens: 8_200, items: ["Build a tip calculator"]),
+            week: AiCodedDigest(chats: 2, requests: 9, tokens: 28_000, items: ["Build a tip calculator", "Fix the login form"]),
+            updatedAt: now
+        )
+    }
+
     func placeholder(in context: Context) -> PromptEntry {
-        PromptEntry(date: Date())
+        PromptEntry(date: Date(), snapshot: sample())
     }
 
     func getSnapshot(in context: Context, completion: @escaping (PromptEntry) -> Void) {
-        completion(PromptEntry(date: Date()))
+        let snapshot = context.isPreview ? sample() : widgetSnapshot(AiCodedSharedStore.snapshot())
+        completion(PromptEntry(date: Date(), snapshot: snapshot))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<PromptEntry>) -> Void) {
-        let entry = PromptEntry(date: Date())
+        let entry = PromptEntry(date: Date(), snapshot: widgetSnapshot(AiCodedSharedStore.snapshot()))
         let next = Calendar.current.date(byAdding: .hour, value: 1, to: Date()) ?? Date().addingTimeInterval(3600)
         completion(Timeline(entries: [entry], policy: .after(next)))
     }
 }
 
 struct PromptSmallWidgetView: View {
+    let entry: PromptEntry
+
     var body: some View {
         let preset = aiCodedPromptPresets[0]
         VStack(alignment: .leading, spacing: 7) {
@@ -591,10 +636,11 @@ struct PromptSmallWidgetView: View {
 
 private struct PromptRow: View {
     let preset: AiCodedPromptPreset
+    let snapshot: AiCodedSnapshot
     var compact: Bool = false
 
     var body: some View {
-        Link(destination: askPromptURL(preset.prompt)) {
+        Link(destination: askPromptURL(presetPrompt(preset, snapshot: snapshot))) {
             HStack(spacing: 7) {
                 Image(systemName: preset.icon)
                     .font(.system(size: 11, weight: .semibold))
@@ -622,6 +668,8 @@ private struct PromptRow: View {
 }
 
 struct PromptMediumWidgetView: View {
+    let entry: PromptEntry
+
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 7) {
@@ -643,7 +691,7 @@ struct PromptMediumWidgetView: View {
             }
             VStack(spacing: 4) {
                 ForEach(Array(aiCodedPromptPresets.prefix(3))) { preset in
-                    PromptRow(preset: preset, compact: true)
+                    PromptRow(preset: preset, snapshot: entry.snapshot, compact: true)
                 }
             }
             Spacer(minLength: 0)
@@ -652,6 +700,8 @@ struct PromptMediumWidgetView: View {
 }
 
 struct PromptLargeWidgetView: View {
+    let entry: PromptEntry
+
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 8) {
@@ -669,7 +719,7 @@ struct PromptLargeWidgetView: View {
             }
             VStack(spacing: 6) {
                 ForEach(aiCodedPromptPresets) { preset in
-                    PromptRow(preset: preset)
+                    PromptRow(preset: preset, snapshot: entry.snapshot)
                 }
             }
             Spacer(minLength: 0)
@@ -730,6 +780,7 @@ struct PromptInlineView: View {
 
 struct PromptWidgetEntryView: View {
     @Environment(\.widgetFamily) private var family
+    let entry: PromptEntry
 
     private var isAccessory: Bool {
         family == .accessoryCircular || family == .accessoryRectangular || family == .accessoryInline
@@ -739,11 +790,11 @@ struct PromptWidgetEntryView: View {
         Group {
             switch family {
             case .systemSmall:
-                PromptSmallWidgetView().padding(14)
+                PromptSmallWidgetView(entry: entry).padding(14)
             case .systemMedium:
-                PromptMediumWidgetView().padding(14)
+                PromptMediumWidgetView(entry: entry).padding(14)
             case .systemLarge:
-                PromptLargeWidgetView().padding(16)
+                PromptLargeWidgetView(entry: entry).padding(16)
             case .accessoryCircular:
                 PromptCircularView()
             case .accessoryRectangular:
@@ -751,10 +802,10 @@ struct PromptWidgetEntryView: View {
             case .accessoryInline:
                 PromptInlineView()
             default:
-                PromptSmallWidgetView().padding(14)
+                PromptSmallWidgetView(entry: entry).padding(14)
             }
         }
-        .widgetURL(askPromptURL(aiCodedPromptPresets[0].prompt))
+        .widgetURL(askPromptURL(presetPrompt(aiCodedPromptPresets[0], snapshot: entry.snapshot)))
         .containerBackground(for: .widget) {
             if isAccessory {
                 Color.clear
@@ -769,8 +820,8 @@ struct AiCodedPromptWidget: Widget {
     let kind = "AiCodedPromptWidget"
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: PromptWidgetProvider()) { _ in
-            PromptWidgetEntryView()
+        StaticConfiguration(kind: kind, provider: PromptWidgetProvider()) { entry in
+            PromptWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("Ask AiCoded")
         .description("Preset prompts that start a new chat with one tap.")

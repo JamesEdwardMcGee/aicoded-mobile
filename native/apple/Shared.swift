@@ -500,7 +500,7 @@ enum AiCodedLiveClient {
     }
 
     /// Ask AiCoded a short question from Siri. The answer is returned without opening the app.
-    static func quickAsk(prompt: String, completion: @escaping (String?) -> Void) {
+    static func quickAsk(prompt: String, date: String = AiCodedTime.dayKey(), completion: @escaping (String?) -> Void) {
         let token = AiCodedSharedStore.liveToken().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !token.isEmpty, var components = URLComponents(string: baseURL) else {
             DispatchQueue.main.async { completion(nil) }
@@ -518,7 +518,7 @@ enum AiCodedLiveClient {
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.setValue("application/json", forHTTPHeaderField: "accept")
         request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: ["prompt": prompt])
+        request.httpBody = try? JSONSerialization.data(withJSONObject: ["prompt": prompt, "date": date])
         URLSession.shared.dataTask(with: request) { data, response, _ in
             var answer: String?
             if let data,
@@ -534,9 +534,9 @@ enum AiCodedLiveClient {
         }.resume()
     }
 
-    static func quickAskAsync(prompt: String) async -> String? {
+    static func quickAskAsync(prompt: String, date: String = AiCodedTime.dayKey()) async -> String? {
         await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
-            quickAsk(prompt: prompt) { continuation.resume(returning: $0) }
+            quickAsk(prompt: prompt, date: date) { continuation.resume(returning: $0) }
         }
     }
 }

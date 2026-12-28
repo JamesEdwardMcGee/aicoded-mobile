@@ -20,7 +20,7 @@ struct AskAiCodedIntent: AppIntent {
     }
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Ask AiCoded \(\\.$prompt)")
+        Summary("Ask AiCoded \(\.$prompt)")
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -32,7 +32,7 @@ struct AskAiCodedIntent: AppIntent {
         guard !token.isEmpty else {
             return .result(dialog: "Open AiCoded and sign in once, then ask me again.")
         }
-        if let answer = await AiCodedLiveClient.quickAskAsync(prompt: clean) {
+        if let answer = await AiCodedLiveClient.quickAskAsync(prompt: clean, date: AiCodedTime.dayKey()) {
             return .result(dialog: "\(answer)")
         }
         return .result(dialog: "I could not get an answer from AiCoded. Try again in a moment.")
